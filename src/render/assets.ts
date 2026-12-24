@@ -1,7 +1,7 @@
-import * as THREE from 'three';
+import * as THREE from 'three'; import { MeshoptSimplifier } from 'meshoptimizer';
 /** Reader for the container written by tools/build_characters.py */
-export interface CharMeshDef { name: string; mat: string; n: number; geometry: THREE.BufferGeometry; morphNames: string[] }
-export interface ChainDef { bones: string[]; tip: [number, number, number]; kind: 'skirt' | 'cape' | 'hair' }
+export interface CharMeshDef { name: string; mat: string; n: number; geometry: THREE.BufferGeometry; morphNames: string[]; lod: THREE.BufferAttribute[] }
+export interface ChainDef { bones: string[]; tip: [number, number, number]; kind: 'skirt' | 'cape' | 'hair' | 'dangle' | 'sleeve' | 'veil' }
 export interface CharDef {
   id: string; bones: { name: string; parent: number; pos: THREE.Vector3 }[]; meshes: CharMeshDef[]; tex: Blob; chains: ChainDef[];
   eye: number[]; height: number; mats: Record<string, any>; palm: { L: number; R: number }; texture?: THREE.Texture;
@@ -10,12 +10,17 @@ export interface ClipDef { name: string; t: number; n: number; q: Int16Array; h:
 export interface AnimSet { bones: string[]; fps: number; hip: number; clips: Record<string, ClipDef>; cons: Record<string, number[]> }
 export interface CharacterLibrary { chars: Record<string, CharDef>; anim: AnimSet }
 
+/** the same vertices, fewer triangles: for shadows and for figures across the court */
+function lods(g: THREE.BufferGeometry, mat: string): THREE.BufferAttribute[] {
+  const full = g.index!, out = [full]; if (full.count < 1500 || !MeshoptSimplifier.supported) return [full, full, full]; const src = new Uint32Array(full.array), P = g.attributes.position.array as Float32Array;
+  for (const [k, e] of /hair|fur|lash/.test(mat) ? [[.55, .04], [.25, .15]] : [[.34, .012], [.11, .06]]) { const [ix] = MeshoptSimplifier.simplify(src, P, 3, Math.floor(full.count * k / 3) * 3, e); out.push(ix.length > 30 && ix.length < full.count ? new THREE.BufferAttribute(g.attributes.position.count < 65536 ? new Uint16Array(ix) : ix, 1) : out[out.length - 1]); } return out;
+}
 async function gunzip(u8: Uint8Array): Promise<ArrayBuffer> {
   const s = new Blob([u8 as any]).stream().pipeThrough(new DecompressionStream('gzip'));
   return new Response(s).arrayBuffer();
 }
 export async function loadCharacters(gz: Uint8Array): Promise<CharacterLibrary> {
-  const buf = await gunzip(gz), n = new DataView(buf).getUint32(0, true), base = 4 + n;
+  await MeshoptSimplifier.ready; const buf = await gunzip(gz), n = new DataView(buf).getUint32(0, true), base = 4 + n;
   const doc = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n)));
   const view = (T: any, [o, len]: number[]) => new T(buf, base + o, len / T.BYTES_PER_ELEMENT);
   const chars: Record<string, CharDef> = {};
@@ -44,7 +49,7 @@ export async function loadCharacters(gz: Uint8Array): Promise<CharacterLibrary> 
         });
       }
       g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1, 0), 2.2); g.boundingBox = new THREE.Box3(new THREE.Vector3(-2, -1, -2), new THREE.Vector3(2, 3, 2));
-      meshes.push({ name: group[0].name, mat: group[0].mat, n: N, geometry: g, morphNames: names });
+      meshes.push({ name: group[0].name, mat: group[0].mat, n: N, geometry: g, morphNames: names, lod: lods(g, group[0].mat) });
     }
     chars[id] = { id, bones: c.bones.map((b: any) => ({ name: b[0], parent: b[1] ? idx.get(b[1])! : -1, pos: new THREE.Vector3(...b[2] as [number, number, number]) })), meshes,
       tex: new Blob([view(Uint8Array, c.tex)], { type: 'image/jpeg' }), chains: c.chains, eye: c.eye, height: c.height, mats: c.mats, palm: c.palm };

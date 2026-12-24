@@ -205,10 +205,9 @@ class Builder:
                 V = nv
         o = np.full(len(V), float(off))
         if shape is not None: o = o + shape(V, d, T)
-        if folds:
-            f = (fbm(V*[1, 2.4, 1], 1.5, 3, 3)-.5)*2; f = np.sign(f)*np.abs(f)**.7
-            bend = np.exp(-((T-.95)/.28)**2)+np.exp(-((T-.05)/.25)**2); o = o + folds*f*(.6+.8*bend)
         V = V + N*o[:, None]; V = lap(V, q, smooth, .5, border)
+        if folds:
+            import tailor; V = V+normals(V, tris(q))*(folds*tailor.wrinkle(s, V, s.dom[u], T, q))[:, None]
         bd = cKDTree(V[border]).query(V)[0] if len(border) else np.full(len(V), 9.)
         F = tris(q)
         if thick and len(border) and rim:
@@ -252,7 +251,7 @@ class Builder:
             for j in range(m): a, b = j*(n+1), j*(n+1)+n; N[a] = N[b] = (N[a]+N[b])/np.linalg.norm(N[a]+N[b])
         M = Mesh(name, mat, P, F, W, uv, trim, N); s.meshes.append(M); return M, V
     # simulated cloth: panel hanging from hips / shoulders, skinned to bone chains ------------
-    def skirt(s, name, mat, y0, y1, a0, a1, flare=.9, chains=8, segs=3, rows=16, n=56, ragged=0., parent='hips', top_add=.2, gather=.06, hem=None):
+    def skirt(s, name, mat, y0, y1, a0, a1, flare=.9, chains=8, segs=3, rows=16, n=56, ragged=0., parent='hips', top_add=.2, gather=.06, hem=None, share=None):
         th = np.linspace(a0, a1, n+1); t, R, c = s.contour(y0)
         r0 = np.interp(th, np.concatenate([t, [np.pi]]), np.concatenate([R, R[:1]]))+top_add
         tt, R2, c2 = s.contour(s.J['hips'][1]); r2 = np.interp(th, np.concatenate([tt, [np.pi]]), np.concatenate([R2, R2[:1]]))+top_add+.05
@@ -263,19 +262,22 @@ class Builder:
             k = ss(y0, hy, y) if False else np.clip((y0-y)/max(y0-hy, 1e-3), 0, 1); r = r0*(1-k)+np.maximum(r2, r0)*k
             below = np.clip((hy-y)/8., 0, 2); r = r+flare*below*3+gather*np.sin(th*chains*2.0+.6)*ss(0, .8, v)*(1+v*1.5)
             V[j] = np.stack([np.sin(th)*r, y, c[1]+np.cos(th)*r], 1)
-        P = V.reshape(-1, 3); W = np.zeros((len(P), NB+chains*segs+64))
+        P = V.reshape(-1, 3); W = np.zeros((len(P), NB+len(s.extra)+chains*segs+8))
         closed = abs(a1-a0-2*np.pi) < 1e-3
-        ca = np.linspace(a0, a1, chains, endpoint=not closed); ids = np.zeros((chains, segs), int); base = NB+len(s.extra)
-        for k, a in enumerate(ca):
+        ca = np.linspace(a0, a1, chains, endpoint=not closed); ids = np.zeros((chains, segs), int); base = NB+len(s.extra); xa = a0; xs = a1-a0; cl = closed
+        if share is not None:  # a second layer cut over the first moves on the same bones, so it can never swim through it
+            ids, xa, xs, cl, sy0, sy1 = s.skirts[share]; chains, segs = ids.shape
+        for k, a in enumerate(ca if share is None else []):
             col = int(round((a-a0)/(a1-a0)*n)); par = parent; names = []
             for g in range(segs):
                 p = V[int(round(rows*(.12+.88*g/segs))), col]; nm = f'{name}_{k}_{g}'; ids[k, g] = s.bone(nm, par, p); par = nm; names.append(nm)
             s.chains.append({'bones': names, 'tip': (V[rows, col]*.1).tolist(), 'kind': 'skirt'})
+        if share is None: s.__dict__.setdefault('skirts', {})[name] = (ids, a0, a1-a0, closed, y0, y1); sy0, sy1 = y0, y1
         top = s.tw[s.torso[s.ttree.query(P)[1]]]
         for j in range(rows+1):
-            v = j/rows; g = np.clip((v-.12)/.88*segs-.0, 0, segs-1e-3); gi = int(g); gf = g-gi; blend = ss(.02, .2, v)
+            v = j/rows if share is None else float(np.clip((sy0-V[j, n//2, 1])/(sy0-sy1), 0, 1)); g = np.clip((v-.12)/.88*segs-.0, 0, segs-1e-3); gi = int(g); gf = g-gi; blend = ss(.02, .2, v)
             for i in range(n+1):
-                q = j*(n+1)+i; x = (th[i]-a0)/(a1-a0)*(chains if closed else chains-1); k0 = int(x) % chains; k1 = (k0+1) % chains if closed else min(k0+1, chains-1); f = x-int(x)
+                q = j*(n+1)+i; x = ((th[i]-xa) % (2*np.pi+1e-6))/xs*(chains if cl else chains-1); k0 = int(x) % chains; k1 = (k0+1) % chains if cl else min(k0+1, chains-1); f = x-int(x)
                 W[q, :NB] = top[q]*(1-blend)
                 g1 = max(gi-1, 0); m = ss(0, .6, gf)
                 for kk, w in ((k0, 1-f), (k1, f)):
@@ -294,7 +296,7 @@ class Builder:
         for j in range(rows+1):
             v = j/rows; w = half*(1+spread*v); top = ys-.28*t**2-.05
             V[j] = np.stack([x0+t*w, top+(yl-top)*v, bz-.18-back*np.sqrt(v)-.12*np.cos(t*9)*v+.62*t**2*(1-v)*(1)+.55*(1-ss(0, .12, v))], 1)
-        P = V.reshape(-1, 3); W = np.zeros((len(P), NB+chains*segs+64)); ids = np.zeros((chains, segs), int)
+        P = V.reshape(-1, 3); W = np.zeros((len(P), NB+len(s.extra)+chains*segs+8)); ids = np.zeros((chains, segs), int)
         for k in range(chains):
             col = int(round(k/(chains-1)*n)); par = 'chest'; names = []
             for g in range(segs):
@@ -410,7 +412,10 @@ def paint_skin(B, vi, uv, F, size=1024):
 def grow_hair(B):
     c = B.c; H = c.get('hair', 'none')
     if H == 'none': return
-    st = c['hairstyle']; q = BG['body'][:, :, 0]; hv = B.W[:, BI['head']] > .5; F = tris(q[hv[q].all(1)]); FC = B.V[F].mean(1); sel = hairline(B, FC) > .02
+    st = c['hairstyle']; nrm3 = lambda v: v/(np.linalg.norm(v)+1e-9)
+    def crom(C, n):
+        from scipy.interpolate import CubicSpline; u_ = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(C, axis=0), axis=1))]); return CubicSpline(u_/u_[-1], C)(np.linspace(0, 1, n))
+    q = BG['body'][:, :, 0]; hv = B.W[:, BI['head']] > .5; F = tris(q[hv[q].all(1)]); FC = B.V[F].mean(1); sel = hairline(B, FC) > .02
     F = F[sel]; N = normals(B.V, tris(q)); A = np.linalg.norm(np.cross(B.V[F[:, 1]]-B.V[F[:, 0]], B.V[F[:, 2]]-B.V[F[:, 0]]), axis=1)
     headv = np.where(hv)[0]; headv = headv[headv < 13380]; T = cKDTree(B.V[headv]); nv = np.where((BW[:, BI['neck']]+BW[:, BI['chest']]+BW[:, BI['clav.L']]+BW[:, BI['clav.R']] > .5))[0]; nv = nv[nv < 13380]; TN = cKDTree(B.V[nv])
     eye = B.V[np.unique(BG['helper-l-eye'][:, :, 0])].mean(0); hc = np.array([0, eye[1]+.3, eye[2]-.95]); top = B.J['headtop'][1]
@@ -444,11 +449,12 @@ def grow_hair(B):
             for k in (0, 1): a = base+i*3+k; FF.extend([[a, a+3, a+4], [a, a+4, a+1]])
     def longw(p, t):
         low = ss(eye[1]-.9, eye[1]-1.9, p[1]); return [(BI['head'], 1-low), (BI['chest'], low*.6), (BI['neck'], low*.4)]
-    n = st['count']; idx = rng.choice(len(F), n, p=A[:][...]/A.sum()); bc = rng.dirichlet([1, 1, 1], n)
+    n = st['count']; idx = rng.choice(len(F), max(n, 1), p=A[:][...]/A.sum()); bc = rng.dirichlet([1, 1, 1], n)
     for k in range(n):
         f = F[idx[k]]; p = (B.V[f]*bc[k][:, None]).sum(0); nn = (N[f]*bc[k][:, None]).sum(0); L = st['len']*(.75+.5*rng.random()); seg = st.get('seg', 9); step = L/seg; pts = [p-nn*.03]; d = nn*st.get('lift', .5)
         part = st.get('part', .25); side = 1 if p[0] > part else -1; layer = rng.random()*st.get('vol', .16)+.03; curl = st.get('curl', 0); ph = rng.random()*6.28
         if H == 'tied':
+            if st.get('part_', 0) and p[2] > hc[2]+.2: p = p+nn*0
             goal = tie; path = [p]; m = 9
             for i in range(1, m+1):
                 t = i/m; q_ = p*(1-t)+goal*t; o = q_-hc; r0 = np.linalg.norm(p-hc)*(1-t)+np.linalg.norm(goal-hc)*t; q_ = hc+o/np.linalg.norm(o)*(r0+np.sin(t*np.pi)*(.12+layer)); q_ = push(q_, .05+layer*np.sin(t*np.pi)) if i < m else q_; path.append(q_+rng.normal(0, .012, 3))
@@ -464,7 +470,7 @@ def grow_hair(B):
         for k in range(st.get('tailn', 90)):
             a = rng.random()*6.28; r = np.sqrt(rng.random())*st.get('tailr', .24); ln = TL*(.7+.35*rng.random()); pts = []
             for i in range(11):
-                t = i/10; rr = r*(1+1.1*np.sin(t*2.6))*(1-.55*t**3); br = .10*np.sin(t*22+(k % 3)*2.09) if st.get('braid') else 0
+                t = i/10; rr = r*(1+1.1*np.sin(t*2.6))*(1-.55*t**3); br = .10*np.sin(t*22+(k % 3)*2.09) if st.get('braid') else st.get('wave', 0)*np.sin(t*9+a)*t
                 pts.append(tie+np.array([np.cos(a)*rr+br, -.05-ln*t, np.sin(a)*rr*.7-.25*np.sin(t*2.2)-.12]))
             def tw(p_, t):
                 x = np.clip((tie[1]-p_[1])/TL*5-.2, 0, 4.0); i0 = int(min(x, 3)); f_ = min(x-i0, 1); return [(chain[i0], 1-f_), (chain[i0+1], f_)]
@@ -473,6 +479,35 @@ def grow_hair(B):
         for k in range(170):
             a = rng.random()*6.28; tilt = rng.normal(0, .55); r = st['bun']*(.75+.3*rng.random()); u = np.array([np.cos(a), np.sin(a), 0]); v = np.cross([np.sin(tilt), 0, np.cos(tilt)], u); v /= np.linalg.norm(v)
             pts = [tie+np.array([0, .12, -.12])+(u*np.cos(t)+v*np.sin(t))*r*np.array([1, 1, .8]) for t in np.linspace(0, 2.4, 9)]; ribbon(pts, st['w']*1.1, .75+.5*rng.random())
+    lk = {}
+    if st.get('locks', 0):   # face-framing locks, each side on its own spring chain
+        LL = st.get('lockl', 1.7)
+        for sd in (-1, 1): p0 = np.array([sd*.86, eye[1]+.12, eye[2]-.34]); lk[sd] = __import__('tailor').chain(B, f"lock{'R' if sd < 0 else 'L'}", 'head', p0, LL, 3, (sd*.03, -1, .06), 'hair')
+        for k in range(st['locks']):
+            sd = 1 if rng.random() < st.get('lockside', .5) else -1; f_ = rng.random(); r1 = rng.random(); px = st.get('part', .25); p = np.array([px+sd*(.04+.42*f_), eye[1]+.93-.14*f_-.05*r1, eye[2]-.34-.22*r1-.18*f_]); nn = nrm3(p-hc); ln = LL*(.55+.5*rng.random()); lift = st.get('lockv', .14)*(.5+.9*rng.random()); inn = .12*rng.random()
+            c = [p, p+nn*lift+np.array([sd*.16, .03, .02]), np.array([sd*(.60+.12*r1), eye[1]+.48+.10*rng.normal(), eye[2]-.10-.12*r1])+nn*lift*.5, np.array([sd*(.87+.10*r1-inn), eye[1]-.12, eye[2]-.30-.22*r1]), np.array([sd*(.90+.10*r1-inn*1.6), eye[1]-.12-ln*.5, eye[2]-.32-.24*r1]), np.array([sd*(.80+.18*r1-inn*2.0), eye[1]-.12-ln, eye[2]-.18-.26*r1])]
+            pts = crom(np.array(c), 13); pts += np.array([np.sin(ph_ := rng.random()*6), 0, np.cos(ph_)])*(.035*np.sin(np.linspace(0, 7, 13)))[:, None]; pts = [push(q_, .05+.05*r1) for q_ in pts]
+            def lw(p_, t, ids=lk[sd]):
+                x = np.clip((eye[1]+.12-p_[1])/LL*3, 0, 2.999); i0 = int(x); m_ = ss(0, .5, x-i0); lo = ss(eye[1]+.35, eye[1]-.05, p_[1]); return [(BI['head'], 1-lo), (ids[i0], lo*m_), (ids[max(i0-1, 0)], lo*(1-m_))]
+            ribbon(pts, st.get('lw', st['w'])*(.7+.7*rng.random()), .75+.5*rng.random(), lw, rng.normal(0, .4))
+    if st.get('locs', 0):   # rope-like locs: tapered tubes, weighted to chains below the ear line
+        import tailor; az = [-2.5, -1.9, np.pi, 1.9, 2.5]; ys = eye[1]-.35; LC = {}
+        for a in az: p0 = hc+np.array([np.sin(a)*1.0, 0, np.cos(a)*1.0]); p0[1] = ys; LC[a] = tailor.chain(B, f'loc{int(a*10)}', 'head', p0, 1.7, 3, (np.sin(a)*.12, -1, -.05), 'hair')
+        order = rng.permutation(len(F)); roots = []; 
+        for i in order:
+            p = B.V[F[i]].mean(0)
+            if all(np.linalg.norm(p-q_) > st.get('locgap', .17) for q_ in roots): roots.append(p)
+            if len(roots) >= st['locs']: break
+        for p in roots:
+            nn = nrm3(p-hc); sd = np.sign(p[0]+1e-3); back = np.array([p[0]*.25+sd*.18, 0, -1.]); a0 = np.arctan2(p[0]*1.1+sd*.5, p[2]-hc[2]-.65); L_ = st.get('locl', 2.2)*(.75+.4*rng.random()); q_ = p-nn*.04; d = nn*.9+back*.35; pts = [q_]
+            for i in range(13):
+                t = i/13; d = nrm3(d*.62+(back*(1-t)*.5+np.array([sd*.10*(1-t), -.25-t*1.1, 0]))*.38); q_ = push(q_+d*L_/13, .07+.05*np.sin(t*3)); pts.append(q_)
+            pts = np.array(pts); r_ = .052*(.85+.4*rng.random()); rr = r_*np.where(np.arange(14) > 12, .6, 1)*(1+.10*np.sin(np.arange(14)*2.3+rng.random()*6)); V_, F_ = tailor.tube(pts, rr, 6); ang = np.arctan2(pts[-1][0], pts[-1][2]-hc[2]); ca = min(az, key=lambda z: abs((z-ang+np.pi) % (2*np.pi)-np.pi)); ids = LC[ca]
+            def wloc(Vx):
+                W = np.zeros((len(Vx), NB+len(B.extra))); x = np.clip((ys-Vx[:, 1])/1.7*3, 0, 2.999); i0 = x.astype(int); m_ = ss(0, .5, x-i0); lo = ss(ys+.3, ys-.1, Vx[:, 1]); I_ = np.arange(len(Vx)); W[I_, BI['head']] = 1-lo; W[I_, np.array(ids)[i0]] += lo*m_; W[I_, np.array(ids)[np.maximum(i0-1, 0)]] += lo*(1-m_); return W
+            b_ = sum(map(len, P)); ti = np.minimum(np.arange(len(V_))//7, 13)/13; P.append(V_); Ns.append(normals(V_, F_)); UV.append(np.stack([.5+.12*np.sin(np.arange(len(V_)) % 7/7*6.28)+0*ti, .10+.30*ti], 1)); CO.append((.62+.35*rng.random())*(.8+.35*np.sin(np.arange(len(V_))//7*2.1+1)**2)); WW.append(wloc(V_)); FF.extend((F_+b_).tolist())
+            if rng.random() < st.get('beads', .3):
+                i_ = rng.integers(7, 12); Vb, Fb = tailor.revolve([(r_*1.05, .055), (r_*1.45, .04), (r_*1.45, -.04), (r_*1.05, -.055)], 10, pts[i_], pts[i_]-pts[i_+1]); B.meshes.append(Mesh('bead', 'gold', Vb, Fb, wloc(np.repeat(pts[i_:i_+1], len(Vb), 0)), None, np.full(len(Vb), .01)))
     for k in range(st.get('wisps', 0)):
         sd = -1 if k % 2 else 1; p = np.array([sd*(.35+.5*rng.random()), eye[1]+.75+.15*rng.random(), eye[2]-.18-.35*rng.random()]); pts = [push(p, .05)]; L = st.get('wispl', 1.5)*(.6+.5*rng.random())
         for i in range(9): t = i/8; pts.append(push(pts[-1]+np.array([sd*(.16-.16*t), -L/9, .05-.05*t+.02*np.sin(i)]), .1))
@@ -620,6 +655,8 @@ def _job(name):
     B, tex = build(CAST[name]); B.c = None; B.tree = B.ttree = None; return B, tex
 def main():
     pk = Pack(); doc = {'chars': {}, 'bones': BN}; only = sys.argv[1:]; ref = None
+    if only:
+        for k in [k for k in CAST if k not in only]: del CAST[k]   # quick partial build while designing
     import multiprocessing as mp
     with mp.get_context('fork').Pool(4) as pool: built = dict(zip(CAST, pool.map(_job, CAST, chunksize=1)))
     for name, cfg in CAST.items():

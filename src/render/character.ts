@@ -31,7 +31,9 @@ class Pose {
 }
 export interface ActionOpts { speed?: number; fadeIn?: number; fadeOut?: number; loop?: boolean; from?: number; to?: number; upper?: boolean; hold?: boolean }
 interface Action { clip: ClipDef; t: number; w: number; o: Required<ActionOpts>; ending: boolean }
-export interface LocoStyle { idle: string; walk: string; run: string; walkRef: number; runRef: number; combatIdle?: string }
+export interface LocoStyle { idle: string; walk: string; run: string; walkRef: number; runRef: number; combatIdle?: string; stance?: Stance }
+/** how a body holds itself when nothing is asked of it: added over the shared clips, faded out by movement and by action */
+export interface Stance { rest: [string, number, number, number][]; fight: [string, number, number, number][]; sway: number; pace: number }
 
 export class Animator {
   pose: Pose; tmp: Pose; prev: Pose; actions: Action[] = []; phase = 0; idleT = Math.random() * 3; speed = 0; moveX = 0; moveZ = 1; combat = 0; combatW = 0;
@@ -72,14 +74,14 @@ export class Animator {
 }
 const scratch = new WeakMap<Animator, Pose>(); function new2(a: Animator) { let p = scratch.get(a); if (!p) scratch.set(a, p = new Pose(a.pose.n)); return p; }
 
-interface Chain { bones: THREE.Bone[]; rest: THREE.Vector3[]; len: number[]; p: THREE.Vector3[]; v: THREE.Vector3[]; kind: string; init: boolean }
+interface Chain { bones: THREE.Bone[]; rest: THREE.Vector3[]; len: number[]; p: THREE.Vector3[]; v: THREE.Vector3[]; kind: string; init: boolean; tr: number }
 export type Expr = Partial<Record<'blink' | 'wide' | 'browDown' | 'browUp' | 'smile' | 'open' | 'sad' | 'purse', number>>;
 export const EXPR: Record<string, Expr> = { neutral: {}, warm: { smile: .55, browUp: .15 }, smirk: { smile: .4, browDown: .15 }, stern: { browDown: .7, purse: .1 }, sad: { sad: .6, browUp: .8 }, shock: { wide: .9, open: .35, browUp: .5 }, pain: { browDown: .9, blink: .45, open: .4, sad: .3 }, tender: { browUp: .55, smile: .3 }, grim: { browDown: .45, sad: .45 } };
 
 export class CharacterView {
   root = new THREE.Group(); inner = new THREE.Group(); bones: THREE.Bone[] = []; bone: Record<string, THREE.Bone> = {}; anim: Animator; mats: THREE.MeshStandardMaterial[] = []; meshes: THREE.SkinnedMesh[] = [];
   rest: THREE.Vector3[]; chains: Chain[] = []; morphMesh: THREE.SkinnedMesh[] = []; expr: Expr = {}; face: Record<string, number> = {}; talking = 0; blinkT = 2; lookAt: THREE.Vector3 | null = null; lookW = 0; lookQ = Q();
-  lean = new THREE.Vector2(); grip: Record<'L' | 'R', THREE.Group>; fist = { L: .35, R: .35 }; fistCur = { L: .35, R: .35 }; clothOn = true; armIn = .4; legDamp = 0; private legIdx: number[] = []; flash = 0; map: number[]; hipScale: number; wind = new THREE.Vector3(.8, 0, .4); private animIdx: THREE.Bone[]; eyeQ = new THREE.Vector2(); eyeT = 0;
+  lean = new THREE.Vector2(); grip: Record<'L' | 'R', THREE.Group>; fist = { L: .35, R: .35 }; fistCur = { L: .35, R: .35 }; clothOn = true; lod = 0; lodShadow = 1; armIn = .4; legDamp = 0; still = 0; private legIdx: number[] = []; flash = 0; map: number[]; hipScale: number; wind = new THREE.Vector3(.8, 0, .4); private animIdx: THREE.Bone[]; eyeQ = new THREE.Vector2(); eyeT = 0;
   constructor(public def: CharDef, lib: CharacterLibrary, style: LocoStyle, public scale = 1, matOver: Record<string, any> = {}) {
     const bs = def.bones; this.rest = bs.map(b => b.pos);
     for (const b of bs) { const x = new THREE.Bone(); x.name = b.name; this.bones.push(x); this.bone[b.name] = x; }
@@ -88,18 +90,18 @@ export class CharacterView {
     const cache: Record<string, THREE.MeshStandardMaterial> = {};
     for (const m of def.meshes) {
       const d = { ...(def.mats[m.mat] ?? {}), ...(matOver[m.mat] ?? {}) };
-      const mk = () => { switch (m.mat) {
+      const mk = () => { switch (d.kind === 'hair' ? 'hair' : m.mat) {
         case 'skin': return surface({ kind: 'skin', color: '#fff', map: def.texture, rough: .5, ...(matOver.skin ?? {}) }, true); case 'hair': return surface({ kind: 'hair', color: (d.color ?? HAIR[def.id] ?? '#2a2523'), rough: .5 }, true);
         case 'eye': return surface({ kind: 'eye', color: '#fff', irisColor: IRIS[def.id] ?? '#5a4326', rough: .1 }, true); case 'lash': return surface({ kind: 'leather', color: '#120b09', rough: .9, side: THREE.DoubleSide }, true); case 'teeth': return surface({ kind: 'porcelain', color: '#cfc4b2', rough: .3 }, true); case 'tongue': return surface({ kind: 'porcelain', color: '#7d3a38', rough: .4 }, true);
         default: return surface({ kind: d.kind === 'porcelain' && m.mat === 'mask' ? 'mask' : 'cloth', color: '#888', ...d, ...(d.kind === 'porcelain' && m.mat === 'mask' ? { kind: 'mask' } : {}), glow: d.glow ?? 1.6 }, true); } };
       const mat = cache[m.mat] ??= mk(); if (!this.mats.includes(mat)) this.mats.push(mat);
-      const sm = new THREE.SkinnedMesh(m.geometry, mat); sm.castShadow = !/lash|teeth|tongue|eye/.test(m.mat); sm.receiveShadow = true; sm.frustumCulled = false; sm.bind(sk, new THREE.Matrix4()); if (m.morphNames.length) { sm.morphTargetInfluences = m.morphNames.map(() => 0); (sm as any).mn = m.morphNames; this.morphMesh.push(sm); } sm.userData.fine = /lash|teeth|tongue|eye/.test(m.mat); this.meshes.push(sm); this.inner.add(sm);
+      const sm = new THREE.SkinnedMesh(m.geometry, mat); sm.castShadow = !/lash|teeth|tongue|eye/.test(m.mat); sm.receiveShadow = true; sm.frustumCulled = false; sm.bind(sk, new THREE.Matrix4()); if (m.morphNames.length) { sm.morphTargetInfluences = m.morphNames.map(() => 0); (sm as any).mn = m.morphNames; this.morphMesh.push(sm); } const L = m.lod; sm.onBeforeRender = () => { m.geometry.index = L[Math.min(this.lod, L.length - 1)]; }; sm.onBeforeShadow = () => { m.geometry.index = L[Math.min(Math.max(this.lod, this.lodShadow), L.length - 1)]; }; sm.userData.fine = /lash|teeth|tongue|eye/.test(m.mat); this.meshes.push(sm); this.inner.add(sm);
     }
     this.inner.scale.setScalar(scale); this.root.add(this.inner); this.anim = new Animator(lib.anim, style); this.hipScale = bs[0].pos.y / lib.anim.hip; this.animIdx = lib.anim.bones.map(n => this.bone[n]); this.map = []; lib.anim.bones.forEach((b, i) => { if (/^(uleg|lleg)/.test(b)) this.legIdx.push(i); });
     for (const c of def.chains) {
       const B = c.bones.map(n => this.bone[n]), pts = c.bones.map(n => def.bones.find(b => b.name === n)!.pos.clone()); pts.push(new THREE.Vector3(...c.tip)); const rest: THREE.Vector3[] = [], len: number[] = [];
       for (let i = 0; i < B.length; i++) { const d = pts[i + 1].clone().sub(pts[i]); len.push(d.length()); rest.push(d.normalize()); }
-      this.chains.push({ bones: B, rest, len, p: pts.map(() => V()), v: pts.map(() => V()), kind: c.kind, init: false });
+      this.chains.push({ bones: B, rest, len, p: pts.map(() => V()), v: pts.map(() => V()), kind: c.kind, init: false, tr: 9 }); const A = def.bones.find(b => b.name === 'hips')!.pos, D = def.bones.find(b => b.name === 'chest')!.pos.clone().lerp(def.bones.find(b => b.name === 'head')!.pos, .55), q = this.chains[this.chains.length - 1]; for (const p of pts.slice(1)) q.tr = Math.min(q.tr, segD(p, A, D)); // how close this garment was cut to the torso
     }
     const cons = lib.anim.cons; this.grip = {} as any;
     for (const s of ['L', 'R'] as const) { const g = new THREE.Group(), h = def.bones.find(b => b.name === 'hand.' + s)!.pos, f = def.bones.find(b => b.name === 'f1.' + s)!.pos; g.position.copy(f).sub(h).multiplyScalar(.86).addScaledVector(t1.fromArray(cons['palm.' + s]), .032); g.quaternion.fromArray(cons['grip.' + s]); this.bone['hand.' + s].add(g); this.grip[s] = g; (this as any)['curl' + s] = new THREE.Vector3().fromArray(cons['curl.' + s]); }
@@ -116,6 +118,9 @@ export class CharacterView {
     const br = Math.sin(A.breath * 1.7) * .012, c = this.bone.chest; c.quaternion.multiply(q1.setFromAxisAngle(t1.set(1, 0, 0), -br)); this.bone['clav.L'].quaternion.multiply(q1.setFromAxisAngle(t1.set(0, 0, 1), br)); this.bone['clav.R'].quaternion.multiply(q1.setFromAxisAngle(t1.set(0, 0, 1), -br));
     let aw = 0; for (const a of A.actions) aw = Math.max(aw, a.w); const arm = this.armIn * (1 - aw); // the source rig carries its arms wide; settle them to the body outside of attacks
     this.bone['uarm.L'].quaternion.premultiply(q1.setFromAxisAngle(t1.set(0, 0, 1), -arm)); this.bone['uarm.R'].quaternion.premultiply(q1.setFromAxisAngle(t1.set(0, 0, 1), arm));
+    const st = A.style.stance; if (st) { this.still = damp(this.still, A.speed < .3 && aw < .5 ? 1 : 0, 5, dt); const kf = A.combatW, w = this.still * (1 - aw), sw = Math.sin(A.breath * st.pace) * .6 + Math.sin(A.breath * st.pace * .37 + 1.3) * .4;
+      for (const [b, x, y, z] of st.rest) this.bone[b].quaternion.premultiply(q1.setFromEuler(e1.set(x * w * (1 - kf), y * w * (1 - kf), z * w * (1 - kf)))); for (const [b, x, y, z] of st.fight) this.bone[b].quaternion.premultiply(q1.setFromEuler(e1.set(x * w * kf, y * w * kf, z * w * kf)));
+      const s0 = sw * st.sway * w; this.bones[0].position.x += s0 * .35; this.bones[0].quaternion.premultiply(q1.setFromAxisAngle(t1.set(0, 0, 1), s0 * .5)); this.bone.spine.quaternion.premultiply(q1.setFromAxisAngle(t1.set(0, 0, 1), -s0 * .9)); this.bone.head.quaternion.premultiply(q1.setFromEuler(e1.set(Math.sin(A.breath * st.pace * .61) * st.sway * .5 * w, Math.sin(A.breath * st.pace * .23) * st.sway * 2.4 * w, s0 * .4))); for (const s of ['L', 'R']) this.bone['uleg.' + s].quaternion.premultiply(q1.setFromAxisAngle(t1.set(0, 0, 1), -s0 * .9)); }
     this.bone.spine.quaternion.premultiply(q1.setFromEuler(e1.set(this.lean.x, 0, this.lean.y)));
     if (A.hitT > 0) { A.hitT = Math.max(0, A.hitT - dt * 4.5); const k = Math.sin(A.hitT * Math.PI) * .32; c.quaternion.premultiply(q1.setFromEuler(e1.set(-k * Math.cos(A.hitDir), k * .6 * Math.sin(A.hitDir), 0))); }
     this.root.updateMatrixWorld(true);
@@ -129,7 +134,7 @@ export class CharacterView {
       const f = this.fistCur[s] = damp(this.fistCur[s], this.fist[s], 12, dt), sg = s === 'L' ? -1 : 1, ax = (this as any)['curl' + s] as THREE.Vector3;
       this.bone['f1.' + s].quaternion.setFromAxisAngle(ax, sg * f * 1.25); this.bone['f2.' + s].quaternion.setFromAxisAngle(ax, sg * f * 1.5); this.bone['f3.' + s].quaternion.setFromAxisAngle(ax, sg * f * 1.0); this.bone['t1.' + s].quaternion.setFromAxisAngle(ax, sg * f * .35); this.bone['t2.' + s].quaternion.setFromAxisAngle(ax, sg * f * .7);
     }
-    this.updateFace(dt); this.root.updateMatrixWorld(true); if (this.clothOn && dt > 0) this.updateCloth(Math.min(dt, .033)); this.flash = Math.max(0, this.flash - dt * 5.5); for (const m of this.mats) m.userData.u.uFlash.value = this.flash;
+    for (const m of this.meshes) if (m.userData.fine) m.visible = this.lod < 2; if (this.lod < 2) this.updateFace(dt); this.root.updateMatrixWorld(true); if (this.clothOn && this.lod < 3 && dt > 0) this.updateCloth(Math.min(dt, .033)); this.flash = Math.max(0, this.flash - dt * 5.5); for (const m of this.mats) m.userData.u.uFlash.value = this.flash;
   }
   private updateFace(dt: number) {
     if (!this.morphMesh.length) return; this.blinkT -= dt; let bl = 0; if (this.blinkT < .16) bl = 1 - Math.abs(this.blinkT - .08) / .08; if (this.blinkT < 0) this.blinkT = 1.6 + Math.random() * 3.5; this.talking = Math.max(0, this.talking - dt);
@@ -140,16 +145,16 @@ export class CharacterView {
   }
   private updateCloth(dt: number) {
     const S = this.scale; const caps: [THREE.Vector3, THREE.Vector3, number][] = [];
-    for (const s of ['L', 'R']) { const a = V().setFromMatrixPosition(this.bone['uleg.' + s].matrixWorld), b = V().setFromMatrixPosition(this.bone['lleg.' + s].matrixWorld), f = V().setFromMatrixPosition(this.bone['foot.' + s].matrixWorld); caps.push([a, b, .125 * S], [b, f, .10 * S]); }
+    for (const s of ['L', 'R']) { const a = V().setFromMatrixPosition(this.bone['uleg.' + s].matrixWorld), b = V().setFromMatrixPosition(this.bone['lleg.' + s].matrixWorld), f = V().setFromMatrixPosition(this.bone['foot.' + s].matrixWorld); caps.push([a, b, .14 * S], [b, f, .125 * S]); }
     const hd = V().setFromMatrixPosition(this.bone.head.matrixWorld), ck = V().setFromMatrixPosition(this.bone.chest.matrixWorld), hp = V().setFromMatrixPosition(this.bone.hips.matrixWorld); const torso: [THREE.Vector3, THREE.Vector3, number] = [hp, V().copy(ck).lerp(hd, .55), .165 * S];
     for (const c of this.chains) {
       const n = c.bones.length; let pq = c.bones[0].parent!.getWorldQuaternion(q2); t1.setFromMatrixPosition(c.bones[0].matrixWorld);
       if (!c.init || t1.distanceToSquared(c.p[0]) > 4) { c.p[0].copy(t1); let k = pq.clone(); for (let i = 0; i < n; i++) { c.p[i + 1].copy(c.p[i]).addScaledVector(t2.copy(c.rest[i]).applyQuaternion(k), c.len[i] * S); } for (const v of c.v) v.set(0, 0, 0); c.init = true; }
-      c.p[0].copy(t1); const stiff = c.kind === 'skirt' ? 70 : c.kind === 'cape' ? 9 : 16, drag = c.kind === 'cape' ? 2.6 : 3.4, wk = c.kind === 'cape' ? 2.2 : .7; const par = q3.copy(pq);
+      c.p[0].copy(t1); const [stiff, drag, wk, grav] = CLOTH[c.kind] ?? CLOTH.hair; const par = q3.copy(pq);
       for (let i = 0; i < n; i++) {
         const a = c.p[i], p = c.p[i + 1], v = c.v[i + 1], old = t4.copy(p), L = c.len[i] * S; t2.copy(c.rest[i]).applyQuaternion(par); // rest direction carried by the parent
-        t3.copy(a).addScaledVector(t2, L).sub(p); v.addScaledVector(t3, stiff * dt); v.y -= 7.5 * dt; const g = Math.sin(tt * 1.9 + a.x * 1.7 + a.z * 1.3) * .5 + .7; v.x += this.wind.x * wk * g * dt; v.z += this.wind.z * wk * g * dt; v.multiplyScalar(Math.exp(-drag * dt)); p.addScaledVector(v, dt);
-        if (c.kind !== 'hair') for (const [x, y, r] of caps) pushOut(p, x, y, r); pushOut(p, torso[0], torso[1], torso[2] * (c.kind === 'skirt' ? .8 : 1.05)); if (p.y < this.root.position.y + .03) p.y = this.root.position.y + .03;
+        t3.copy(a).addScaledVector(t2, L).sub(p); v.addScaledVector(t3, stiff * dt); v.y -= grav * dt; const g = Math.sin(tt * 1.9 + a.x * 1.7 + a.z * 1.3) * .5 + .7; v.x += this.wind.x * wk * g * dt; v.z += this.wind.z * wk * g * dt; v.multiplyScalar(Math.exp(-drag * dt)); p.addScaledVector(v, dt);
+        if (c.kind !== 'hair' && c.kind !== 'sleeve') for (const [x, y, r] of caps) pushOut(p, x, y, r); pushOut(p, torso[0], torso[1], Math.min(torso[2] * (c.kind === 'skirt' ? .8 : 1.05), c.tr * .97 * S)); if (p.y < this.root.position.y + .03) p.y = this.root.position.y + .03;
         t3.copy(p).sub(a); const d = t3.length() || 1; p.copy(a).addScaledVector(t3, L / d); v.copy(p).sub(old).multiplyScalar(1 / dt); if (v.lengthSq() > 144) v.setLength(12);
         t3.copy(p).sub(a).normalize(); if (c.kind === 'skirt') { const dt_ = t3.dot(t2); if (dt_ < .55) { t3.lerp(t2, Math.min(1, (.55 - dt_) * 1.1 + .1)).normalize(); p.copy(a).addScaledVector(t3, L); v.multiplyScalar(.5); } } q1.setFromUnitVectors(t2, t3); const wq = q1.multiply(par); c.bones[i].quaternion.copy(q4.copy(par).invert().multiply(wq)); par.copy(wq);
       }
@@ -157,7 +162,10 @@ export class CharacterView {
     this.bones[0].updateMatrixWorld(true);
   }
 }
+/** per garment: spring back to the cut, air drag, wind catch, weight */
+const CLOTH: Record<string, number[]> = { skirt: [84, 3.6, .38, 8.5], cape: [9, 2.6, 2.2, 7.5], hair: [16, 3.4, .7, 7.5], dangle: [5, 1.5, .5, 9.8], sleeve: [7, 2.4, .8, 9], veil: [2.5, 3.0, 2.6, 5] };
 const q4 = Q(), e1 = new THREE.Euler(); let tt = 0; const A_t = (_: number) => tt; export const tickCharClock = (dt: number) => { tt += dt; };
+function segD(p: THREE.Vector3, a: THREE.Vector3, b: THREE.Vector3) { const d = b.clone().sub(a), t = THREE.MathUtils.clamp(p.clone().sub(a).dot(d) / d.lengthSq(), 0, 1); return p.distanceTo(a.clone().addScaledVector(d, t)); }
 function pushOut(p: THREE.Vector3, a: THREE.Vector3, b: THREE.Vector3, r: number) { const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z; const t = Math.min(Math.max(((p.x - a.x) * dx + (p.y - a.y) * dy + (p.z - a.z) * dz) / (dx * dx + dy * dy + dz * dz || 1), 0), 1); const x = p.x - a.x - dx * t, y = p.y - a.y - dy * t, z = p.z - a.z - dz * t, d = Math.sqrt(x * x + y * y + z * z); if (d < r && d > 1e-5) { const k = (r - d) / d; p.x += x * k; p.y += y * k; p.z += z * k; } }
 const HAIR: Record<string, string> = { ilse: '#5a2a1e', teo: '#1d1816', oriel: '#cfc7bd', vane: '#8b8681' }, IRIS: Record<string, string> = { ilse: '#7a9a8a', teo: '#6b3c18', oriel: '#4a3320', vane: '#8fb0c0' };
 
@@ -166,7 +174,7 @@ export function bakeStatue(def: CharDef, lib: CharacterLibrary, clip: string, ti
   const v = new CharacterView(def, lib, { idle: clip, walk: 'Walking_A', run: 'Running_A', walkRef: 1.6, runRef: 5 }); v.anim.idleT = time / .55; v.fist = { L: .5, R: .8 }; v.fistCur = { L: .5, R: .8 }; v.wind.set(0, 0, 0); v.update(0); for (let i = 0; i < 30; i++) { v.anim.idleT = time / .55; v.update(.0166); }
   const pos: number[] = [], nor: number[] = [], idx: number[] = [], p = V(), nn = V(); let o = 0; const nm = new THREE.Matrix3();
   for (const m of v.meshes) {
-    if (skip.test(def.meshes[v.meshes.indexOf(m)].mat)) continue; const g = m.geometry, P = g.attributes.position, N = g.attributes.normal, SI = g.attributes.skinIndex as any, SW = g.attributes.skinWeight as any; const M = m.skeleton.bones.map((b, i) => new THREE.Matrix4().multiplyMatrices(b.matrixWorld, m.skeleton.boneInverses[i]));
+    if (skip.test(def.meshes[v.meshes.indexOf(m)].mat)) continue; const g = m.geometry; g.index = def.meshes[v.meshes.indexOf(m)].lod[0]; const P = g.attributes.position, N = g.attributes.normal, SI = g.attributes.skinIndex as any, SW = g.attributes.skinWeight as any; const M = m.skeleton.bones.map((b, i) => new THREE.Matrix4().multiplyMatrices(b.matrixWorld, m.skeleton.boneInverses[i]));
     for (let i = 0; i < P.count; i++) { let x = 0, y = 0, z = 0, a = 0, b = 0, c = 0; for (let k = 0; k < 4; k++) { const w = SW.getComponent(i, k); if (!w) continue; const mt = M[SI.getComponent(i, k)]; p.fromBufferAttribute(P, i).applyMatrix4(mt); nm.setFromMatrix4(mt); nn.fromBufferAttribute(N, i).applyMatrix3(nm); x += p.x * w; y += p.y * w; z += p.z * w; a += nn.x * w; b += nn.y * w; c += nn.z * w; } pos.push(x, y, z); nor.push(a, b, c); }
     const ix = g.index!; for (let i = 0; i < ix.count; i++) idx.push(ix.getX(i) + o); o += P.count;
   }
