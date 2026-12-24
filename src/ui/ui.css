@@ -66,3 +66,10 @@ button.f:focus,button.f:hover,.f.sel{outline:none;background:rgba(226,171,84,.20
 .touch #bar .ab{pointer-events:auto;padding:4px 0}.touch #bar{bottom:auto;top:92px;width:200px}.touch #tips{display:none}.touch #party{bottom:12px;left:14px;transform:scale(.72);transform-origin:0 100%}.touch #prompt{pointer-events:auto;bottom:38%}
 @media(max-width:900px),(max-height:620px){#party{transform:scale(.8);transform-origin:0 100%;left:14px;bottom:12px}#bar{transform:scale(.85);transform-origin:100% 100%;right:14px;bottom:12px}#obj{right:14px;top:12px;max-width:44vw}#obj .z{font-size:17px}#obj .o{font-size:14px}#toast{left:14px;top:12px}.cols{grid-template-columns:1fr}#boss{top:64px;width:70vw}#zone{top:20%}#title .ft{display:none}.set{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){.pc.zen .face:after,.to{animation:none}}
+
+#dlg .page{display:inline-block;padding:14px 34px 18px;background:radial-gradient(ellipse at center,rgba(10,9,8,.82) 40%,rgba(10,9,8,0) 72%);text-shadow:0 1px 3px #000}
+
+#party::before{content:'';position:absolute;inset:-26px -70px -40px -30px;z-index:-1;pointer-events:none;background:radial-gradient(ellipse at 30% 60%,rgba(8,8,10,.62),rgba(8,8,10,0) 72%)}
+
+@media(orientation:landscape){.touch #bar{top:auto;bottom:10px;right:auto;left:205px;width:190px;transform-origin:0 100%}}
+@media(orientation:portrait){.touch #party{bottom:auto;top:92px;transform-origin:0 0}}

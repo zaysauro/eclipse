@@ -90,6 +90,8 @@ export class Physics {
       const m = r + .15, d = landSdf(p.x, p.z) + m; if (d > 0) { const e = .15; let gx = landSdf(p.x + e, p.z) - landSdf(p.x - e, p.z), gz = landSdf(p.x, p.z + e) - landSdf(p.x, p.z - e); const l = Math.hypot(gx, gz) || 1; p.x -= gx / l * d; p.z -= gz / l * d; }
     }
   }
+  /** fast moves (blinks, dashes, knockback) may not end on the far side of a closed gate */
+  keepSide(ox: number, oz: number, p: Mover, r: number) { for (const g of GATES) { if (this.open(g.flag)) continue; const thinX = g.hx < g.hz, a0 = thinX ? ox - g.x : oz - g.z, a1 = thinX ? p.x - g.x : p.z - g.z; if (a0 * a1 >= 0 || Math.abs(a0) > 40) continue; const w0 = thinX ? oz - g.z : ox - g.x, w1 = thinX ? p.z - g.z : p.x - g.x, w = w0 + (w1 - w0) * a0 / (a0 - a1), h = (thinX ? g.hx : g.hz) + r; if (Math.abs(w) > (thinX ? g.hz : g.hx) + 1) continue; if (thinX) { p.x = g.x + Math.sign(a0) * h; p.z = g.z + w; } else { p.z = g.z + Math.sign(a0) * h; p.x = g.x + w; } } }
   private pushCyl(p: Mover, x: number, z: number, r: number) { const dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz); if (d < r) { if (d < 1e-4) { p.x += r; return; } p.x = x + dx / d * r; p.z = z + dz / d * r; } }
   /** clear straight walk? used by AI steering and the camera */
   clear(ax: number, az: number, bx: number, bz: number, r = .5) { const d = Math.hypot(bx - ax, bz - az), n = Math.ceil(d / .8); for (let i = 1; i < n; i++) { const p = { x: ax + (bx - ax) * i / n, z: az + (bz - az) * i / n }, x = p.x, z = p.z; this.resolve(p, r); if (Math.hypot(p.x - x, p.z - z) > .12) return false; } return true; }
