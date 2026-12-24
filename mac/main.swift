@@ -1,5 +1,5 @@
 // Native macOS shell for Eclipse: one window, WebKit on Metal, the game bundled inside the app. No network use.
-// Eclipse --probe <outPrefix> runs a self-test on a throwaway profile, writes <outPrefix>.json and .png, then quits.
+// Eclipse --probe <outPrefix> runs a self-test on a throwaway profile, prints results, writes <outPrefix>-*.png, then quits.
 import AppKit
 import WebKit
 
@@ -74,7 +74,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
     @MainActor func key(_ t: NSEvent.EventType, _ ch: String, _ code: UInt16) { if let e = NSEvent.keyEvent(with: t, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: win.windowNumber, context: nil, characters: ch, charactersIgnoringModifiers: ch, isARepeat: false, keyCode: code) { win.sendEvent(e) } }
     @MainActor func shot(_ name: String) async { if let i = try? await web.takeSnapshot(configuration: nil), let t = i.tiffRepresentation, let r = NSBitmapImageRep(data: t), let p = r.representation(using: .png, properties: [:]) { try? p.write(to: URL(fileURLWithPath: probe! + "-" + name + ".png")) } }
     @MainActor func runProbe() async {
-        var r: [String: Any] = [:]; let t0 = Date()
+        var r: [String: Any] = [:] { didSet { for (k, v) in r where oldValue[k] == nil { print(k, v); fflush(stdout) } } }; let t0 = Date()
         for _ in 0..<240 { if await js("return !!window.ready") as? Bool == true { break }; await nap(0.25) }
         r["bootSeconds"] = Date().timeIntervalSince(t0)
         r["load"] = await js("return document.querySelector('#load span')?.textContent ?? ''")
@@ -96,7 +96,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
         r["escOnce"] = await js("return [ECLIPSE.mode,!!document.pointerLockElement].join()")
         r["audio"] = await js("const c=new AudioContext();const s=c.state;c.close();return s")
         r["saves"] = await js("ECLIPSE.saveNow&&(ECLIPSE.closeMenu(),ECLIPSE.saveNow(true));return Object.keys(localStorage).join()")
-        if let d = try? JSONSerialization.data(withJSONObject: r.mapValues { JSONSerialization.isValidJSONObject([$0]) ? $0 : "\($0)" }, options: [.prettyPrinted, .sortedKeys]) { try? d.write(to: URL(fileURLWithPath: probe! + ".json")) }
+        print("done")
         NSApp.terminate(nil)
     }
 }
