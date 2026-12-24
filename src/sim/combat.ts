@@ -16,7 +16,7 @@ export interface Hit { power: number; stagger: number; elem: Elem; mag: boolean;
 export type Ev = { t: string; a?: Actor; b?: Actor; [k: string]: any };
 let nid = 1;
 export class Combat extends Emitter<Ev> {
-  party: Actor[] = []; foes: Actor[] = []; leader!: Actor; shots: Projectile[] = []; zones: Zone[] = []; rng = new Rng(9); slow = 0; time = 0; inCombat = false; calm = 0; difficulty = 1; god = false; frozen = false; trail: { x: number; z: number }[] = [];
+  party: Actor[] = []; foes: Actor[] = []; leader!: Actor; shots: Projectile[] = []; zones: Zone[] = []; rng = new Rng(9); slow = 0; time = 0; inCombat = false; calm = 0; difficulty = 1; god = false; bossWaits = false; frozen = false; trail: { x: number; z: number }[] = [];
   constructor(public gs: GameState, public ph: Physics) { super(); }
   private mk(team: 0 | 1, name: string, x: number, z: number, st: Stats, r: number): Actor { return { id: nid++, team, name, x, y: this.ph.ground(x, z), z, vx: 0, vz: 0, yaw: Math.PI, r, hp: st.hp, maxHp: st.hp, mp: st.mp, maxMp: st.mp, atb: 0, st, state: 'free', t: 0, dur: 0, strike: null, abil: null, atk: null, target: null, hitDone: 0, combo: 0, comboT: 0, mech: 0, lastElem: null, stag: 0, inv: 0, block: false, blockT: 9, hitstop: 0, buffs: {}, shield: 0, zenith: 0, wish: { x: 0, z: 0, run: false }, buf: null, cds: {}, think: this.rng.next(), aggro: false, home: { x, z }, phase: 1, counter: false, hold: null, interrupt: 0, dodgeDir: { x: 0, z: 1 }, speed: 0, scripted: false, undying: false, focus: null, protect: null, strafe: this.rng.next() < .5 ? 1 : -1, stuck: 0, deadT: 0, orders: null }; }
   addHero(h: HeroId, x: number, z: number) { const st = statsOf(this.gs, h), a = this.mk(0, HEROES[h].name, x, z, st, .42); a.hero = h; a.hp = Math.max(1, Math.round(st.hp * (this.gs.hp[h] ?? 1))); a.atb = 1; this.party.push(a); if (!this.leader || this.gs.leader === h) this.leader = a; return a; }
@@ -149,7 +149,7 @@ export class Combat extends Emitter<Ev> {
 
   private stepFoe(a: Actor, dt: number) {
     if (a.hitstop > 0) { a.hitstop -= dt; return; } a.t += dt; const d = a.foe!; if (a.state === 'dead') return; this.tick(a, dt); if (a.scripted) { this.integrate(a, dt); return; } if (a.state !== 'stagger') a.stag = Math.max(0, a.stag - dt * d.staggerMax * .012);
-    if (!a.aggro) { for (const p of this.alive(0)) if (dist2(a, p) < (d.boss ? 60 : 11) && Math.abs(p.y - a.y) < 4) { this.wake(a); break; } a.vx = a.vz = 0; this.integrate(a, dt); return; } const haste = d.id === 'warden' && a.phase === 3 ? 1.25 : 1;
+    if (!a.aggro) { for (const p of this.alive(0)) if (dist2(a, p) < (d.boss ? (this.bossWaits ? 0 : 60) : 11) && Math.abs(p.y - a.y) < 4) { this.wake(a); break; } a.vx = a.vz = 0; this.integrate(a, dt); return; } const haste = d.id === 'warden' && a.phase === 3 ? 1.25 : 1;
     if (d.id === 'warden' && a.state !== 'act') { const f = a.hp / a.maxHp; if ((a.phase === 1 && f < .68) || (a.phase === 2 && f < .34)) { a.phase++; a.stag = 0; a.state = 'free'; a.atk = null; a.think = 2.5; a.inv = 2.5; a.cds.noon = a.phase === 3 ? 7 : 0; this.zones = this.zones.filter(z => z.src !== a); this.emit({ t: 'phase', a, n: a.phase }); if (a.phase === 2) { this.addFoe('hollow', a.x - 8, a.z + 4, a.enc).aggro = true; this.addFoe('chorister', a.x + 8, a.z + 4, a.enc).aggro = true; } } }
     switch (a.state) {
       case 'stagger': a.vx = a.vz = 0; a.stag = d.staggerMax * (1 - a.t / a.dur); if (a.t > a.dur) { a.state = 'free'; a.stag = 0; a.think = .5; this.emit({ t: 'recover', a }); } break;

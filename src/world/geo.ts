@@ -1,6 +1,6 @@
 /** Procedural masonry, foliage and glyph kit. Everything here is original geometry generated at load. */
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { fbm2, noise2, Rng } from '../core/util';
 import type { GlyphId } from '../sim/puzzles';
 export type Geo = THREE.BufferGeometry;
@@ -38,7 +38,8 @@ export function towerPiece(seed: number, w = 8, h = 24, spire = true): { stone: 
   for (let i = 0; i < 10; i++) out.push(xf(rock(seed + i, .6 + R.next() * 1.3), R.range(-w * .6, w * .6), -R.range(h * .15, h * .55), R.range(-w * .6, w * .6), R.next() * 6)); if (spire) { roof.push(xf(new THREE.ConeGeometry(w * .74, w * 1.7, 4, 6).rotateY(Math.PI / 4), 0, h + w * .85 + .2, 0)); out.push(xf(new THREE.CylinderGeometry(.06, .16, 3, 6), 0, h + w * 1.7 + 1.4, 0)); }
   return { stone: merge(out), roof: roof.length ? merge(roof) : null };
 }
-export function rock(seed: number, r: number, detail = 1): Geo { const g = new THREE.IcosahedronGeometry(r, detail), p = g.attributes.position; for (let i = 0; i < p.count; i++) { v1.fromBufferAttribute(p, i); const k = .68 + .62 * noise2(v1.x / r * 1.6 + seed * 3.1, v1.y / r * 1.6 + v1.z / r * 1.1 + seed); p.setXYZ(i, v1.x * k, v1.y * k * .82, v1.z * k); } g.computeVertexNormals(); return g; }
+/** a boulder: a sphere split by a handful of cleavage planes, then weathered */
+export function rock(seed: number, r: number, detail = 3): Geo { const src = new THREE.IcosahedronGeometry(1, detail); src.deleteAttribute('uv'); src.deleteAttribute('normal'); const g0 = mergeVertices(src, 1e-4), p = g0.attributes.position, R = new Rng(Math.round(seed * 977) + 13), pl: [THREE.Vector3, number][] = []; for (let i = 0; i < 11; i++) { const a = R.next() * 6.283, u = R.range(-1, 1), k = Math.sqrt(1 - u * u); pl.push([new THREE.Vector3(Math.cos(a) * k, u, Math.sin(a) * k), R.range(.55, .92)]); } for (let i = 0; i < p.count; i++) { v1.fromBufferAttribute(p, i); let k = 1; for (const [n, d] of pl) { const q = v1.dot(n); if (q > .05) { const t = d / q, h = Math.max(.12 - Math.abs(k - t), 0) / .12; k = Math.min(k, t) - h * h * .03; } } const w = noise2(v1.x * 3.1 + seed * 3.1, v1.y * 3.1 + v1.z * 2.3 + seed) - .5, w2 = noise2(v1.x * 8 + v1.y * 5 + seed, v1.z * 8 - v1.y * 4) - .5; k += w * .16 + w2 * .05; p.setXYZ(i, v1.x * k * r * 1.12, v1.y * k * .85 * r * 1.12, v1.z * k * r * 1.12); } g0.computeVertexNormals(); const g = g0.toNonIndexed(); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2)); return g; }
 export function tube(pts: THREE.Vector3[], r0: number, r1: number, seg = 7): Geo { const c = new THREE.CatmullRomCurve3(pts), n = Math.max(3, pts.length * 3), g = new THREE.TubeGeometry(c, n, 1, seg, false), p = g.attributes.position; for (let i = 0; i <= n; i++) { c.getPointAt(i / n, v2); const r = r0 + (r1 - r0) * i / n; for (let j = 0; j <= seg; j++) { const k = i * (seg + 1) + j; v1.fromBufferAttribute(p, k).sub(v2).multiplyScalar(r).add(v2); p.setXYZ(k, v1.x, v1.y, v1.z); } } return g; }
 /** tree skeleton plus leaf-clump anchors */
 export function tree(seed: number, kind: number): { wood: Geo; leaves: { p: THREE.Vector3; s: number }[] } {

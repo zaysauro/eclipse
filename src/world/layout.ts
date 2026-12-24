@@ -26,10 +26,11 @@ export function groundY(x: number, z: number): number {
   if (z > 90) y = (fbm2(x * .035, z * .035) - .48) * 5.2 * smooth(92, 108, z) * smooth(172, 150, z) + .9 * smooth(118, 150, z);
   else if (z > 43) y = Math.sin(clamp((z - 43) / 47, 0, 1) * Math.PI) * 1.1;
   else if (z < -41 && Math.abs(x) < 30) { y = 4 * smooth(-41, -53, z) * 1; if (z < -90) y = 4 + 9 * clamp((-90 - z) / 22, 0, 1); }
+  if (x > 60 && Math.hypot(x - 86, z) < 20.2) y = .15 * smooth(20.2, 19.7, Math.hypot(x - 86, z));
   return y;
 }
 /** visual terrain: playable shelf falling away to the mist sea */
-export function terrainY(x: number, z: number): number { const d = landSdf(x, z), g = groundY(x, z); const onBridge = box(x, z, 0, 67, 8, 21.5) < 0; if (onBridge) return -34; if (d < 0) return g - .02; const n = fbm2(x * .06, z * .06); return g - Math.min(70, Math.pow(d, 1.35) * (2.2 + n * 3.2)) + (n - .5) * 6 * smooth(0, 12, d); }
+export function terrainY(x: number, z: number): number { const d = landSdf(x, z), g = groundY(x, z); const onBridge = box(x, z, 0, 67, 8, 21.5) < 0; if (onBridge) return -34; if (d < 0) return (x > 60 && Math.hypot(x - 86, z) < 21 ? 0 : g) - .02; const n = fbm2(x * .06, z * .06); return g - Math.min(70, Math.pow(d, 1.35) * (2.2 + n * 3.2)) + (n - .5) * 6 * smooth(0, 12, d); }
 
 export type Zone = 'camp' | 'meadow' | 'bridge' | 'court' | 'garden' | 'orrery' | 'hall' | 'arena' | 'undercroft';
 export const ZONE_NAMES: Record<Zone, [string, string]> = { camp: ['Last Survey Camp', 'The edge of what is still falling'], meadow: ['The Amber Verge', 'Where the crowd stood to watch'], bridge: ['Viaduct of the Ninth Bell', 'It was ringing'], court: ['Court of Shards', 'Heart of Vael Astren'], garden: ['Garden of Mirrors', 'They grew light here'], orrery: ['The Tide Orrery', 'Three rings, one hour'], hall: ['Hall of Hours', 'Speak them in order'], arena: ['The Unfinished Hour', 'He is still holding it up'], undercroft: ['The Undercroft', 'What was owed, and to whom'] };
