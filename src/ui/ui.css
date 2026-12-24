@@ -79,3 +79,4 @@ button.f:focus,button.f:hover,.f.sel{outline:none;background:rgba(226,171,84,.20
 #menu .sub{display:flex;flex-wrap:wrap;gap:4px 20px;margin-bottom:16px;padding-bottom:9px;border-bottom:1px solid var(--line)}#menu .sub button{color:var(--dim);font:400 16px Marcellus,serif;padding:3px 0;border-bottom:2px solid transparent}#menu .sub .on{color:var(--pap);border-color:var(--gold)}
 .pg{break-inside:avoid;margin:0 0 20px;padding:0 0 0 14px;border-left:2px solid var(--line)}.pg .m{margin:0;font-size:19px}.pg s{opacity:.7}
 #cho{max-height:56vh;overflow:auto}
+#dlg.side{left:auto;right:5vw;bottom:15vh;width:min(400px,86vw);transform:none}#dlg.side #cho{gap:5px;max-height:66vh}#dlg.side #cho button{text-align:left;padding:7px 16px;font-size:18px}@media (max-width:700px){#dlg.side{right:7vw;bottom:6vh}}

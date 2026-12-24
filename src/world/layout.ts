@@ -134,3 +134,7 @@ export class Physics {
   /** clear straight walk? used by AI steering and the camera */
   clear(ax: number, az: number, bx: number, bz: number, r = .5) { const d = Math.hypot(bx - ax, bz - az), n = Math.ceil(d / .8); for (let i = 1; i < n; i++) { const p = { x: ax + (bx - ax) * i / n, z: az + (bz - az) * i / n }, x = p.x, z = p.z; this.resolve(p, r); if (Math.hypot(p.x - x, p.z - z) > .12) return false; } return true; }
 }
+
+/** ground that feet, tables and cookpots keep clear of long grass */
+export const TIDY: [number, number, number][] = [[-12.6, 151.6, 3.0], [-2.2, 157.9, 2.2], [10.6, 158.9, 2.5], [3.8, 160.6, 2.4], [6.4, 94.7, 1.9], [8, 97.2, 1.2], [-13.2, 157, 1.6], [-5.4, 161.8, 2.2], [2.4, 139.8, 1.4]];
+export const tidy = (x: number, z: number, m = 0) => TIDY.some(t => Math.abs(t[0] - x) < t[2] + m && Math.hypot(t[0] - x, t[1] - z) < t[2] + m);
