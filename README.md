@@ -14,6 +14,14 @@ npm run dev        # the same, served at http://localhost:5173
 
 Open `dist/eclipse.html` in a current desktop browser with WebGL 2. Nothing is downloaded at run time. Progress is kept in the browser's local storage.
 
+### As a Mac app
+
+```
+mac/build.sh       # writes dist/Eclipse.app; needs macOS 14 or later and the Xcode command line tools
+```
+
+A small Swift window runs the bundled game in WebKit, on Metal, with no browser and no network. Saves belong to the app. `Eclipse.app/Contents/MacOS/Eclipse --probe <prefix>` runs a self-test on a throwaway profile. The app is signed for local use only, not notarised.
+
 | | Keyboard and mouse | Gamepad |
 |---|---|---|
 | Move, look | WASD, mouse | sticks |
