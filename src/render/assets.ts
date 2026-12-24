@@ -1,0 +1,58 @@
+import * as THREE from 'three';
+/** Reader for the container written by tools/build_characters.py */
+export interface CharMeshDef { name: string; mat: string; n: number; geometry: THREE.BufferGeometry; morphNames: string[] }
+export interface ChainDef { bones: string[]; tip: [number, number, number]; kind: 'skirt' | 'cape' | 'hair' }
+export interface CharDef {
+  id: string; bones: { name: string; parent: number; pos: THREE.Vector3 }[]; meshes: CharMeshDef[]; tex: Blob; chains: ChainDef[];
+  eye: number[]; height: number; mats: Record<string, any>; palm: { L: number; R: number }; texture?: THREE.Texture;
+}
+export interface ClipDef { name: string; t: number; n: number; q: Int16Array; h: Float32Array }
+export interface AnimSet { bones: string[]; fps: number; hip: number; clips: Record<string, ClipDef>; cons: Record<string, number[]> }
+export interface CharacterLibrary { chars: Record<string, CharDef>; anim: AnimSet }
+
+async function gunzip(u8: Uint8Array): Promise<ArrayBuffer> {
+  const s = new Blob([u8 as any]).stream().pipeThrough(new DecompressionStream('gzip'));
+  return new Response(s).arrayBuffer();
+}
+export async function loadCharacters(gz: Uint8Array): Promise<CharacterLibrary> {
+  const buf = await gunzip(gz), n = new DataView(buf).getUint32(0, true), base = 4 + n;
+  const doc = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n)));
+  const view = (T: any, [o, len]: number[]) => new T(buf, base + o, len / T.BYTES_PER_ELEMENT);
+  const chars: Record<string, CharDef> = {};
+  for (const [id, c] of Object.entries<any>(doc.chars)) {
+    const idx = new Map<string, number>(); c.bones.forEach((b: any, i: number) => idx.set(b[0], i));
+    const byMat = new Map<string, any[]>();
+    for (const m of c.meshes) { const k = m.morph ? m.mat + '#' + m.name : m.mat; (byMat.get(k) ?? byMat.set(k, []).get(k)!).push(m); }
+    const meshes: CharMeshDef[] = [];
+    for (const group of byMat.values()) {
+      const N = group.reduce((a, m) => a + m.n, 0), NI = group.reduce((a, m) => a + m.nt, 0);
+      const P = new Float32Array(N * 3), NO = new Int8Array(N * 4), UV = new Float32Array(N * 2), TR = new Float32Array(N), SI = new Uint8Array(N * 4), SW = new Uint8Array(N * 4);
+      const IX = N < 65536 ? new Uint16Array(NI) : new Uint32Array(NI); let o = 0, oi = 0;
+      for (const m of group) {
+        const p = view(Uint16Array, m.pos), no = view(Int8Array, m.nor);
+        for (let i = 0; i < m.n; i++) for (let k = 0; k < 3; k++) { P[(o + i) * 3 + k] = m.lo[k] + p[i * 3 + k] / 65535 * m.sc[k]; NO[(o + i) * 4 + k] = no[i * 3 + k]; }
+        UV.set(view(Float32Array, m.uv), o * 2); TR.set(view(Float32Array, m.trim), o); SI.set(view(Uint8Array, m.si), o * 4); SW.set(view(Uint8Array, m.sw), o * 4);
+        const ix = view(m.n < 65536 ? Uint16Array : Uint32Array, m.idx); for (let i = 0; i < ix.length; i++) IX[oi + i] = ix[i] + o; oi += ix.length; o += m.n;
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(NO, 4, true)); g.setAttribute('uv', new THREE.BufferAttribute(UV, 2));
+      g.setAttribute('trim', new THREE.BufferAttribute(TR, 1)); g.setAttribute('skinIndex', new THREE.BufferAttribute(SI, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(SW, 4, true));
+      g.setIndex(new THREE.BufferAttribute(IX, 1)); const names: string[] = [];
+      if (group[0].morph) {
+        g.morphTargetsRelative = true; g.morphAttributes.position = Object.entries<any>(group[0].morph).map(([k, a]) => {
+          names.push(k); const s = view(Int16Array, a), f = new Float32Array(s.length); for (let i = 0; i < s.length; i++) f[i] = s[i] / 32767 * .04; return new THREE.BufferAttribute(f, 3);
+        });
+      }
+      g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1, 0), 2.2); g.boundingBox = new THREE.Box3(new THREE.Vector3(-2, -1, -2), new THREE.Vector3(2, 3, 2));
+      meshes.push({ name: group[0].name, mat: group[0].mat, n: N, geometry: g, morphNames: names });
+    }
+    chars[id] = { id, bones: c.bones.map((b: any) => ({ name: b[0], parent: b[1] ? idx.get(b[1])! : -1, pos: new THREE.Vector3(...b[2] as [number, number, number]) })), meshes,
+      tex: new Blob([view(Uint8Array, c.tex)], { type: 'image/jpeg' }), chains: c.chains, eye: c.eye, height: c.height, mats: c.mats, palm: c.palm };
+  }
+  await Promise.all(Object.values(chars).map(async c => {
+    const bmp = await createImageBitmap(c.tex, { imageOrientation: 'flipY' }); const t = new THREE.Texture(bmp as any); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.needsUpdate = true; c.texture = t;
+  }));
+  const clips: Record<string, ClipDef> = {};
+  for (const [k, a] of Object.entries<any>(doc.anim.clips)) clips[k] = { name: k, t: a.t, n: a.n, q: view(Int16Array, a.q), h: view(Float32Array, a.h) };
+  return { chars, anim: { bones: doc.anim.bones, fps: doc.anim.fps, hip: doc.anim.hip, clips, cons: doc.anim.cons } };
+}
