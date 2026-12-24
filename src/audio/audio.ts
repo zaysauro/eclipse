@@ -4,7 +4,7 @@
  *   music/ambience/sfx --(dry + reverb sends)--> world bus -> tactical low-pass --+
  *   ui ---------------------------------------------------------------------------+-> compressor -> limiter -> soft clip
  */
-import { AmbientBed, type Scene } from './ambience.ts';
+import { AmbientBed, type Scene, type Place } from './ambience.ts';
 import { buildBank, buildImpulse } from './bank.ts';
 import { ThemePlayer } from './player.ts';
 import { THEMES } from './score.ts';
@@ -39,6 +39,7 @@ export class AudioEngine {
   private tactical = false;
   private player: ThemePlayer | null = null; private oldPlayers: ThemePlayer[] = [];
   private bed: AmbientBed | null = null; private oldBeds: AmbientBed[] = [];
+  private place: Place | '' = ''; private spots: { x: number; z: number; r: number; g: number; hz: number; out: GainNode | null; pan?: StereoPannerNode }[] = [];
   private listener = { x: 0, y: 0, z: 0, rx: 1, rz: 0 };
   private lastHit = new Map<string, number>();
 
@@ -104,7 +105,7 @@ export class AudioEngine {
     this.rig = makeRig(ctx, buildBank(ctx));
 
     if (this.tactical) this.applyTactical();
-    if (this.scene) { this.startBed(this.scene); this.startTheme(); }
+    if (this.scene) { this.startBed(this.place || this.scene); this.startTheme(); }
     this.pump();
   }
 
@@ -118,11 +119,22 @@ export class AudioEngine {
     set(g.ambDry, o.ambience); set(g.ambWet, o.ambience);
   }
 
-  setScene(scene: Scene): void {
-    if (scene === this.scene || !Object.prototype.hasOwnProperty.call(THEMES, scene)) return;
+  /** Where we are, by ear: the bed changes with the ground, the music only with the chapter. */
+  setPlace(p: Place): void { if (p === this.place) return; this.place = p; if (this.rig) this.startBed(p); }
+  /** Standing sources of sound: falls, streams, fires. They are heard before they are seen. */
+  setSpots(l: { x: number; z: number; r: number; g: number; hz: number }[]): void { this.spots = l.map(o => ({ ...o, out: null })); }
+  private tendSpots() {
+    if (!this.rig || !this.g || !this.ctx) return; const t = this.ctx.currentTime, L = this.listener;
+    for (const s of this.spots) { const dx = s.x - L.x, dz = s.z - L.z, d = Math.hypot(dx, dz), k = Math.max(0, 1 - d / s.r); if (!s.out) { if (k <= 0 || d > 1000) continue; const n = this.ctx.createBufferSource(), lo = this.ctx.createBiquadFilter(), hi = this.ctx.createBiquadFilter(); n.buffer = this.rig.bank.pink; n.loop = true; n.playbackRate.value = .9 + Math.random() * .2; lo.type = 'lowpass'; lo.frequency.value = s.hz; hi.type = 'highpass'; hi.frequency.value = s.hz * .12; s.out = this.ctx.createGain(); s.out.gain.value = 0; s.pan = this.ctx.createStereoPanner(); n.connect(lo); lo.connect(hi); hi.connect(s.out); s.out.connect(s.pan); s.pan.connect(this.g.ambDry); n.start(t, Math.random()); } s.out.gain.setTargetAtTime(s.g * k * k, t, .15); s.pan!.pan.setTargetAtTime(d > .1 ? (dx * L.rx + dz * L.rz) / d * .8 * Math.min(1, d / 5) : 0, t, .15); }
+  }
+
+  setScene(scene: Scene, place: Place = scene): void {
+    if (scene === this.scene) return this.setPlace(place);
+    if (!Object.prototype.hasOwnProperty.call(THEMES, scene)) return;
     this.scene = scene;
+    const moved = place !== this.place; this.place = place;
     if (!this.rig) return;
-    this.startBed(scene);
+    if (moved) this.startBed(place);
     if (!this.boss) this.startTheme();
   }
 
@@ -189,6 +201,7 @@ export class AudioEngine {
     const tau = this.want > this.intensity ? 0.7 : 2.4;
     this.intensity += (this.want - this.intensity) * (1 - Math.exp(-dt / tau));
     if (Math.abs(this.want - this.intensity) < 0.002) this.intensity = this.want;
+    this.tendSpots();
     this.pump();
   }
 
@@ -244,7 +257,7 @@ export class AudioEngine {
     });
   }
 
-  private startBed(scene: Scene) {
+  private startBed(scene: Place) {
     if (!this.rig || !this.g) return;
     if (this.bed) { this.bed.fadeOut(3); this.oldBeds.push(this.bed); }
     while (this.oldBeds.length > 2) this.oldBeds.shift()!.dispose();

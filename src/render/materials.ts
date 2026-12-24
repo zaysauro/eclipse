@@ -42,7 +42,7 @@ export function bindGlobals(sh: any) { for (const k of Object.keys(G)) sh.unifor
 
 const BUMP = `vec3 bump(vec3 n,float h,float k){vec3 p=-vViewPosition,sx=dFdx(p),sy=dFdy(p);vec3 r1=cross(sy,n),r2=cross(n,sx);float det=dot(sx,r1);det*=(float(gl_FrontFacing)*2.-1.);
  vec3 g=sign(det)*(dFdx(h)*r1+dFdy(h)*r2);return normalize(abs(det)*n-k*g);}`;
-export interface SurfOpts { kind: string; color: string; trim?: string; rough?: number; metal?: number; pattern?: string; trimw?: number; wear?: number; crack?: number; map?: THREE.Texture; glow?: number; side?: THREE.Side; irisColor?: string; tint2?: string; scale?: number; local?: boolean; moss?: number; layer?: Layer; k?: number; ks?: number; fuzz?: number; motif?: number; engrave?: number; vcol?: boolean }
+export interface SurfOpts { shell?: number; fur?: number; fd?: number; kind: string; color: string; trim?: string; rough?: number; metal?: number; pattern?: string; trimw?: number; wear?: number; crack?: number; map?: THREE.Texture; glow?: number; side?: THREE.Side; irisColor?: string; tint2?: string; scale?: number; local?: boolean; moss?: number; layer?: Layer; k?: number; ks?: number; fuzz?: number; motif?: number; engrave?: number; vcol?: boolean }
 const BODY: Record<string, string> = {
   cloth: `float e=vTrim;vec3 an=normalize(vNl);dTri(normal,P,an,uLay,uK,uKs);float big=fbm2(P*4.6);
    #ifdef PAT_BROCADE
@@ -57,7 +57,11 @@ const BODY: Record<string, string> = {
     float tw=.5+.5*sin((P.x+P.z)*900.+P.y*900.+mid*6.);col=mix(col,uTrim*(.55+.35*cord+.25*tw),tr);me=mix(me,.8,tr);ro=mix(ro,.36+.12*tw,tr);hgt+=tr*(1.6+cord*.8);col*=1.-.45*smoothstep(a+w*2.,a-w,ed)*step(a*.3,ed);}
    if(uWear>0.){float dirt=smoothstep(.45,.0,vOP.y)*.55+fbm2(P*9.)*.25;col=mix(col,vec3(.10,.08,.06),dirt*uWear*.7);if(ed<.02*uWear&&vn(P*38.)>.35+ed*28.)discard;}
    {vec3 vd=normalize(vViewPosition);float fz=pow(1.-abs(dot(normalize(normal+dN*.5),vd)),2.6);emi+=uSunCol*(col*.35+.012)*fz*uFuzz*(.35+.65*dH);}`,
-  leather: `vec3 an=normalize(vNl);dTri(normal,P,an,uLay,uK,uKs);float ed=vTrim,b1=fbm2(P*9.),scuff=smoothstep(.56,.74,fbm(P*13.+4.));col*=.58+.62*dH;col*=.78+.44*b1;col=mix(col,col*1.9+.018,scuff*.45);col=mix(col*1.75+.012,col,smoothstep(.0,.007,ed));ro+=(b1-.5)*.22+scuff*.16-dH*.10;
+  leather: `
+   #ifdef VCOL
+   col*=vPaint.rgb;
+   #endif
+   vec3 an=normalize(vNl);dTri(normal,P,an,uLay,uK,uKs);float ed=vTrim,b1=fbm2(P*9.),scuff=smoothstep(.56,.74,fbm(P*13.+4.));col*=.58+.62*dH;col*=.78+.44*b1;col=mix(col,col*1.9+.018,scuff*.45);col=mix(col*1.75+.012,col,smoothstep(.0,.007,ed));ro+=(b1-.5)*.22+scuff*.16-dH*.10;
    if(uTrimW>0.){float w=.0006+fwidth(ed);float ln=smoothstep(.0021+w,.0012,abs(ed-uTrimW));float along=P.y+(P.x-P.z)*.8;float st=ln*smoothstep(.18,.26,abs(fract(along*95.)-.5));col=mix(col*(1.-.45*smoothstep(.0045,.001,abs(ed-uTrimW))),uTrim*.75,st);hgt+=st*1.3-ln*.6;}`,
   metal: `vec3 an=normalize(vNl);float ed=vTrim;float n=fbm(P*6.);
    #ifdef PAT_MAIL
@@ -78,12 +82,20 @@ const BODY: Record<string, string> = {
    if(uEng>0.){float cell=.030;float ci=floor(q.y/cell);vec2 p2=vec2(q.x/.0085,(fract(q.y/cell)-.5)*2.6);float d=9.;for(int i=0;i<4;i++){float a=h21(vec2(ci,float(i)*3.1)),b=h21(vec2(ci+7.,float(i)*5.7));vec2 A=vec2(floor(a*3.)-1.,floor(fract(a*7.)*3.)-1.)*vec2(.62,.8),B=vec2(floor(b*3.)-1.,floor(fract(b*7.)*3.)-1.)*vec2(.62,.8);vec2 pa=p2-A,ba=B-A;float t=clamp(dot(pa,ba)/max(dot(ba,ba),1e-3),0.,1.);d=min(d,length(pa-ba*t));}
     float w=fwidth(p2.x)+.02;float rn=smoothstep(.15+w,.15-w*.5,d)*smoothstep(.12,.15,q.y)*step(h21(vec2(ci,9.)),.86)*(1.-smoothstep(.75,.95,q.y));rn*=step(.004,ed);float pu=.55+.45*sin(uTime*1.8-q.y*9.);col=mix(col,mix(col*.18,uGlowC*.5,step(.1,uGlow)),rn);hgt-=rn*1.2;ro=mix(ro,.7,rn);me=mix(me,.3,rn);emi+=uGlowC*rn*uGlow*(.5+1.3*pu);}`,
   wood: `vec3 an=normalize(vNl);dTri(normal,P.zxy*vec3(1.,1.,.25),an.zxy,7.,uK,uKs);col*=.55+.75*dH;col*=.8+.4*dV;ro+=.1-.2*dH;float ed=vTrim;col=mix(col*1.5,col,smoothstep(0.,.006,ed));`,
-  hide: `vec3 an=normalize(vNl);vec3 Q=vec3(P.z,-P.y,P.x)*uK;dTri(normal,Q,vec3(an.z,an.y,an.x),uLay,1.,uKs);float n=fbm(P*5.);vec3 c0=col;
+  hide: `
+   #ifdef SHELL
+   if(uShell>0.){if(vTrim<.08)discard;vec3 sq=P*uFd;vec3 si=floor(sq);float sh=fract(sin(dot(si,vec3(127.1,311.7,74.7)))*43758.5453);float sd=length(sq-si-.5);if(sh<uShell*.92||sd>.80*(1.-uShell*.75))discard;}
+   #endif
+   vec3 an=normalize(vNl);vec3 Q=vec3(P.z,-P.y,P.x)*uK;dTri(normal,Q,vec3(an.z,an.y,an.x),uLay,1.,uKs);float n=fbm(P*5.);vec3 c0=col;
    #ifdef VCOL
    col*=vPaint.rgb;
    #endif
-   col*=.45+.85*dH;col*=.82+.36*dV;col*=.85+.3*n;vec3 vd=normalize(vViewPosition);vec3 nn=normalize(normal+dN*.7);float fz=pow(1.-abs(dot(nn,vd)),2.2);vec3 L=normalize((viewMatrix*vec4(uSunDir,0.)).xyz);emi+=uSunCol*col*fz*(.35+1.1*pow(max(dot(L,-vd)*.5+.5,0.),2.))*uFuzz;ro=.86-.18*dH;
-   if(uGlow>0.){float v=smoothstep(.62,.80,vn(P*vec3(9.,6.,9.)+3.));emi+=uGlowC*uGlow*v*(.7+.3*sin(uTime*1.4+P.z*5.));}`,
+   col*=.45+.85*dH;col*=.82+.36*dV;col*=.85+.3*n;
+   #ifdef SHELL
+   col*=mix(.55,1.22,uShell);
+   #endif
+   vec3 vd=normalize(vViewPosition);vec3 nn=normalize(normal+dN*.7);float fz=pow(1.-abs(dot(nn,vd)),2.2);vec3 L=normalize((viewMatrix*vec4(uSunDir,0.)).xyz);emi+=uSunCol*col*fz*(.35+1.1*pow(max(dot(L,-vd)*.5+.5,0.),2.))*uFuzz;ro=.86-.18*dH;
+   if(uGlow>0.){float gn=vn(P*vec3(7.,5.,7.)+3.),v=smoothstep(.045,.0,abs(gn-.52))*smoothstep(.35,.6,vn(P*2.3+9.));emi+=uGlowC*uGlow*v*(.6+.4*sin(uTime*1.4+P.z*5.));}`,
   porcelain: `float n=fbm(P*4.);if(uCrack>0.){vec2 v=voro(P*3.1+fbm2(P*6.)*.5);float g=smoothstep(.030,.010,v.y)*smoothstep(.40,.55,vn(P*2.3+5.));col=mix(col,uTrim,g);me=mix(me,1.,g);ro=mix(ro,.3,g);emi+=vec3(1.,.55,.16)*g*(.5+uGlow*.5);}col*=.86+.2*n;vec3 vd=normalize(vViewPosition);float fz=pow(1.-abs(dot(normal,vd)),2.5);col=mix(col,col*vec3(1.02,.84,.72),fz*.5);float ed=vTrim;if(uTrimW>0.){float tr=smoothstep(uTrimW,uTrimW-.002,ed);col=mix(col,uTrim,tr);me=mix(me,1.,tr);ro=mix(ro,.3,tr);hgt+=tr;}`,
   mask: `col*=.9+.14*fbm(P*6.);vec2 q=vUv2;float ex=abs(q.x)-.31;float eye=length(vec2(ex*1.,(q.y+.0)*1.9+ex*.35))-.165;float hol=smoothstep(.02,-.02,eye);float tear=smoothstep(.022,.012,abs(abs(q.x)-.31))*smoothstep(-1.05,-.8,q.y)*step(q.y,-.05)*.9;float br=smoothstep(.02,.008,abs(q.y-.30-.10*sin(clamp((abs(q.x)-.1)*4.,0.,3.1))))*step(.1,abs(q.x))*step(abs(q.x),.55);
    float lip=smoothstep(.02,-.01,length(vec2(q.x*.55,(q.y+.92)*1.6))-.085);col=mix(col,vec3(.55,.09,.08),lip*.85);col=mix(col,uTrim,max(tear,br));me=max(tear,br)*.9;col=mix(col,vec3(.004),hol);ro=mix(ro,.9,hol);emi+=uGlowC*uGlow*smoothstep(-.05,-.11,eye);ed_=vTrim;`,
@@ -162,14 +174,21 @@ export function surface(o: SurfOpts, skinned = false): THREE.MeshStandardMateria
   m.envMapIntensity = o.kind === 'metal' ? 1.25 : .8;
   const u = { uTrim: { value: new THREE.Color(o.kind === 'eye' ? (o.irisColor ?? '#6b4a24') : (o.trim ?? '#d8a955')) }, uTrimW: { value: o.trimw ?? 0 }, uWear: { value: o.wear ?? 0 }, uCrack: { value: o.crack ?? 0 }, uGlow: { value: o.glow ?? 0 }, uGlowC: { value: new THREE.Color('#ffb45a') }, uTint2: { value: new THREE.Color(o.tint2 ?? '#8d7a62') }, uScale: { value: o.scale ?? 1 }, uMoss: { value: o.moss ?? 1 }, uFlash: { value: 0 }, uFlashC: { value: new THREE.Color(1, .9, .75) }, uDissolve: { value: 0 }, uRim: { value: char ? .55 : 0 }, uLay: { value: LAY[o.layer ?? dl[0]] }, uK: { value: (o.k ?? dl[1]) * (o.kind === 'cloth' ? 1.8 : 1) }, uKs: { value: (o.ks ?? dl[2]) * (o.kind === 'cloth' ? .7 : 1) }, uFuzz: { value: o.fuzz ?? .5 }, uMot: { value: o.motif ?? 7.5 }, uEng: { value: o.engrave ?? 0 }, uDet };
   if (o.kind === 'hair') m.alphaToCoverage = true; if (o.kind === 'water') { m.transparent = true; m.depthWrite = false; m.envMapIntensity = 1.5; u.uRim.value = 0; }
-  m.userData.u = u; const defs: any = (m as any).defines = { ...((m as any).defines ?? {}) }; if (o.pattern) defs['PAT_' + o.pattern.toUpperCase()] = 1; if (char) defs.IS_CHAR = 1; if (o.local) defs.LOCAL = 1; if (o.vcol) defs.VCOL = 1;
+  m.userData.u = u; const defs: any = (m as any).defines = { ...((m as any).defines ?? {}) }; if (o.pattern) defs['PAT_' + o.pattern.toUpperCase()] = 1; if (char) defs.IS_CHAR = 1; if (o.local) defs.LOCAL = 1; if (o.vcol) defs.VCOL = 1; if (o.shell !== undefined) { defs.SHELL = 1; (u as any).uShell = { value: o.shell }; (u as any).uFur = { value: o.fur ?? .03 }; (u as any).uFd = { value: o.fd ?? 170 }; }
   m.onBeforeCompile = sh => {
     bindGlobals(sh); Object.assign(sh.uniforms, u);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
 #ifdef IS_CHAR
 attribute float trim;
 #endif
+#ifdef SHELL
+uniform float uShell,uFur;
+#endif
 varying float vTrim;varying vec3 vOP,vWP,vTan;varying vec2 vUv2;varying float vNz;varying vec3 vNl;${o.kind === 'ground' ? 'attribute vec4 gcol;varying vec4 vCol;' : ''}${o.vcol ? 'attribute vec3 paint;varying vec3 vPaint;' : ''}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+#ifdef SHELL
+transformed+=(normal*uShell+vec3(0.,-.42,-.55)*uShell*uShell)*uFur*trim;
+#endif`)
       .replace('#include <project_vertex>', `#include <project_vertex>
 #ifdef IS_CHAR
 vTrim=trim;
@@ -188,6 +207,9 @@ vTan=normalMatrix*vec3(0.,-1.,0.);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 #define USE_CUSTOM 1
 varying float vTrim;varying vec3 vOP,vWP,vTan;varying vec2 vUv2;varying float vNz;varying vec3 vNl;${o.kind === 'ground' ? 'varying vec4 vCol;' : ''}${o.vcol ? 'varying vec3 vPaint;' : ''}
+#ifdef SHELL
+uniform float uShell,uFd;
+#endif
 uniform float uLay,uK,uKs,uFuzz,uMot,uEng;uniform vec3 uTrim,uGlowC,uTint2,uFlashC;uniform float uTrimW,uWear,uCrack,uGlow,uScale,uMoss,uFlash,uDissolve,uRim,uWorldPulse;
 ${NOISE}`).replace('#include <fog_pars_fragment>', `#include <fog_pars_fragment>\n${BUMP}\n${DETAIL_GLSL}`)
       .replace('#include <emissivemap_fragment>', `
@@ -202,6 +224,6 @@ if(uDissolve>0.){float dn=fbm(vOP*7.);if(dn<uDissolve)discard;totalEmissiveRadia
 #endif
 }`);
   };
-  m.customProgramCacheKey = () => o.kind + (o.pattern ?? '') + (skinned ? 's' : '') + (o.local ? 'l' : '') + (o.map ? 'm' : '') + (o.vcol ? 'v' : '');
+  m.customProgramCacheKey = () => o.kind + (o.pattern ?? '') + (skinned ? 's' : '') + (o.local ? 'l' : '') + (o.map ? 'm' : '') + (o.vcol ? 'v' : '') + (o.shell !== undefined ? 'h' : '');
   return m;
 }

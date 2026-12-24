@@ -1,12 +1,12 @@
 import { ABILITIES, DEFAULT_GAMBITS, HEROES, ITEMS, RECIPES, SKILLS, type Elem, type Gambit, type HeroId, type Item } from '../data/defs';
 export const HERO_IDS: HeroId[] = ['ilse', 'teo', 'oriel'];
 export interface HeroSave { lvl: number; xp: number; sp: number; skills: string[]; equip: { weapon: string; armor: string; charm: string }; gambits: Gambit[]; mast: number }
-export interface GameState { v: number; heroes: Record<HeroId, HeroSave>; inv: Record<string, number>; gold: number; flags: Record<string, number>; pos: [number, number, number]; time: number; leader: HeroId; mirrors: number[]; rings: number[]; glyphs: string[]; journal: string[]; kills: Record<string, number>; hp: Record<HeroId, number> }
+export interface GameState { v: number; heroes: Record<HeroId, HeroSave>; inv: Record<string, number>; gold: number; flags: Record<string, number>; pos: [number, number, number]; time: number; leader: HeroId; mirrors: number[]; rings: number[]; glyphs: string[]; journal: string[]; kills: Record<string, number>; wild: Record<string, number>; hp: Record<HeroId, number> }
 export const xpFor = (l: number) => Math.round(70 * Math.pow(l, 1.45)); export const MAX_LEVEL = 30;
 const NEW_WEAPON: Record<HeroId, string> = { ilse: 'w_ilse1', teo: 'w_teo1', oriel: 'w_oriel1' };
 export function newGame(): GameState {
   const heroes = {} as Record<HeroId, HeroSave>; for (const h of HERO_IDS) heroes[h] = { lvl: 1, xp: 0, sp: 1, skills: [], equip: { weapon: NEW_WEAPON[h], armor: 'a_coat', charm: '' }, gambits: DEFAULT_GAMBITS[h].map(g => ({ ...g })), mast: 0 };
-  return { v: 1, heroes, inv: { tincture: 4, ether: 2, salts: 1, c_plumb: 1 }, gold: 60, flags: {}, pos: [0, 147, Math.PI], time: 0, leader: 'ilse', mirrors: [], rings: [], glyphs: [], journal: [], kills: {}, hp: { ilse: 1, teo: 1, oriel: 1 } };
+  return { v: 1, heroes, inv: { tincture: 4, ether: 2, salts: 1, c_plumb: 1 }, gold: 60, flags: {}, pos: [0, 147, Math.PI], time: 0, leader: 'ilse', mirrors: [], rings: [], glyphs: [], journal: [], kills: {}, wild: {}, hp: { ilse: 1, teo: 1, oriel: 1 } };
 }
 export interface Stats { hp: number; mp: number; atk: number; mag: number; def: number; crit: number; stagger: number; atb: number; dodge: number; elem: number; heal: number; spd: number; weaponElem: Elem | null }
 export function statsOf(s: GameState, h: HeroId): Stats {

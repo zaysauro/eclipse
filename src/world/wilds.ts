@@ -104,3 +104,13 @@ export class Wilds {
 }
 const FQ = new THREE.PlaneGeometry(1, 1);
 void zoneAt;
+
+/** gatherable things, a little finer and a little brighter than the undergrowth around them */
+const NM: Record<string, THREE.Material> = {};
+export function nodeModel(item: string, R: Rng): THREE.Object3D {
+  const g = new THREE.Group(); const add = (o: THREE.BufferGeometry, m: THREE.Material, x = 0, z = 0, s = 1, y = 0) => { let e: THREE.Mesh; if ((m as any).userData?.inst) { const im = new THREE.InstancedMesh(o, m, 1); im.setMatrixAt(0, new THREE.Matrix4()); e = im; } else e = new THREE.Mesh(o, m); e.position.set(x, y, z); e.rotation.y = R.next() * 6; e.scale.setScalar(s); e.castShadow = e.receiveShadow = true; g.add(e); return e; };
+  const P: Record<string, [string, number, number]> = { bellwort: ['bluebell', 5, 1.25], foxglove: ['foxglove', 3, 1.05], redcap: ['redcap', 4, 1.25], glowcap: ['glowcap', 3, .9], emberpoppy: ['ember', 5, 1.25] }; if (P[item]) { const [k, n, s] = P[item], m = NM.leaf ??= Object.assign(leafMat('#5a7a34', '#8f8a3a', 4), {}); m.userData.inst = 1; for (let i = 0; i < n; i++) add(NMG[k + i % 2] ??= PLANTS[k](new Rng(i % 2 + 3)), m, R.range(-.35, .35), R.range(-.35, .35), s * R.range(.8, 1.2)); return g; }
+  if (item === 'ore') { const m = NM.ore ??= surface({ kind: 'stone', color: '#26211f', tint2: '#5a2f1c', rough: .55, moss: 0, local: true, scale: 2 }), v = NM.vein ??= new THREE.MeshStandardMaterial({ color: '#c98a5a', metalness: 1, roughness: .32, emissive: '#ff6a1a', emissiveIntensity: .22, flatShading: true }); for (let i = 0; i < 3; i++) add(NMG['ore' + i] ??= rock(i + 40, .42 - i * .09, 2), m, (i - 1) * .42, R.range(-.2, .2), 1, .1); for (let i = 0; i < 9; i++) { const a = R.next() * 6.283, d = R.range(.18, .5); const e = add(NMG.nug ??= new THREE.IcosahedronGeometry(.07, 0), v, Math.cos(a) * d, Math.sin(a) * d * .7, R.range(.6, 1.5), R.range(.12, .42)); e.rotation.set(R.next() * 3, R.next() * 3, 0); } return g; }
+  const m = NM.glass ??= surface({ kind: 'glowglass', color: '#ffe2a8' } as any); for (let i = 0; i < 5; i++) { const e = add(NMG.shard ??= new THREE.CylinderGeometry(.015, .085, .62, 5, 1).translate(0, .28, 0), m, R.range(-.16, .16), R.range(-.16, .16), R.range(.5, 1.25)); e.rotation.set(R.range(-.5, .5), R.next() * 6, R.range(-.5, .5)); } add(NMG.base ??= rock(77, .22, 2), NM.ore2 ??= surface({ kind: 'stone', color: '#7a7468', rough: .9, local: true }), 0, 0, 1, .02); return g;
+}
+const NMG: Record<string, THREE.BufferGeometry> = {};

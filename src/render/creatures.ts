@@ -3,11 +3,11 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Actor } from '../sim/combat'; import type { HeroId } from '../data/defs'; import { ITEMS } from '../data/defs';
 import { surface } from './materials'; import { canvasTex, xf, box, type Geo } from '../world/geo'; import { damp } from './character'; import { clamp, smooth } from '../core/util';
-type V3 = [number, number, number]; type Sdf = (x: number, y: number, z: number) => number;
-const smin = (a: number, b: number, k: number) => { const h = clamp(.5 + .5 * (b - a) / k, 0, 1); return b * (1 - h) + a * h - k * h * (1 - h); };
-const cone = (a: V3, b: V3, ra: number, rb: number): Sdf => { const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], L = dx * dx + dy * dy + dz * dz || 1; return (x, y, z) => { const t = clamp(((x - a[0]) * dx + (y - a[1]) * dy + (z - a[2]) * dz) / L, 0, 1); return Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t, z - a[2] - dz * t) - (ra + (rb - ra) * t); }; };
-const ell = (c: V3, r: V3): Sdf => (x, y, z) => { const a = (x - c[0]) / r[0], b = (y - c[1]) / r[1], d = (z - c[2]) / r[2], k = Math.hypot(a, b, d); return (k - 1) * Math.min(...r); };
-const blend = (k: number, ...f: Sdf[]): Sdf => (x, y, z) => { let d = 9; for (const g of f) d = smin(d, g(x, y, z), k); return d; };
+export type V3 = [number, number, number]; export type Sdf = (x: number, y: number, z: number) => number;
+export const smin = (a: number, b: number, k: number) => { const h = clamp(.5 + .5 * (b - a) / k, 0, 1); return b * (1 - h) + a * h - k * h * (1 - h); };
+export const cone = (a: V3, b: V3, ra: number, rb: number): Sdf => { const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], L = dx * dx + dy * dy + dz * dz || 1; return (x, y, z) => { const t = clamp(((x - a[0]) * dx + (y - a[1]) * dy + (z - a[2]) * dz) / L, 0, 1); return Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t, z - a[2] - dz * t) - (ra + (rb - ra) * t); }; };
+export const ell = (c: V3, r: V3): Sdf => (x, y, z) => { const a = (x - c[0]) / r[0], b = (y - c[1]) / r[1], d = (z - c[2]) / r[2], k = Math.hypot(a, b, d); return (k - 1) * Math.min(...r); };
+export const blend = (k: number, ...f: Sdf[]): Sdf => (x, y, z) => { let d = 9; for (const g of f) d = smin(d, g(x, y, z), k); return d; };
 /** naive surface nets */
 export function sculpt(f: Sdf, lo: V3, hi: V3, h: number): Geo {
   const n = [0, 1, 2].map(i => Math.ceil((hi[i] - lo[i]) / h) + 1), [X, Y, Z] = n, G = new Float32Array(X * Y * Z), I = (i: number, j: number, k: number) => i + X * (j + Y * k); for (let k = 0; k < Z; k++) for (let j = 0; j < Y; j++) for (let i = 0; i < X; i++) G[I(i, j, k)] = f(lo[0] + i * h, lo[1] + j * h, lo[2] + k * h);
@@ -18,9 +18,9 @@ export function sculpt(f: Sdf, lo: V3, hi: V3, h: number): Geo {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setIndex(ix); return dress(g);
 }
 export function dress(g: Geo): Geo { const n = g.attributes.position.count; if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(n * 2), 2)); g.setAttribute('trim', new THREE.Float32BufferAttribute(new Float32Array(n).fill(1), 1)); return g; }
-interface B { n: string; p: number; at: V3; to: V3 }
-function skin(g: Geo, bones: B[]) { const P = g.attributes.position, si = new Uint16Array(P.count * 4), sw = new Float32Array(P.count * 4), ds = bones.map(b => cone(b.at, b.to, 0, 0)); for (let i = 0; i < P.count; i++) { const x = P.getX(i), y = P.getY(i), z = P.getZ(i); const l = ds.map((d, k) => ({ k, w: 1 / Math.pow(d(x, y, z) + .015, 5) })).sort((a, b) => b.w - a.w).slice(0, 4); const s = l.reduce((a, b) => a + b.w, 0); l.forEach((e, k) => { si[i * 4 + k] = e.k; sw[i * 4 + k] = e.w / s; }); } g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4)); return g; }
-const geoCache: Record<string, any> = {}; const once = <T>(k: string, f: () => T): T => geoCache[k] ??= f();
+export interface B { n: string; p: number; at: V3; to: V3 }
+export function skin(g: Geo, bones: B[]) { const P = g.attributes.position, si = new Uint16Array(P.count * 4), sw = new Float32Array(P.count * 4), ds = bones.map(b => cone(b.at, b.to, 0, 0)); for (let i = 0; i < P.count; i++) { const x = P.getX(i), y = P.getY(i), z = P.getZ(i); const l = ds.map((d, k) => ({ k, w: 1 / Math.pow(d(x, y, z) + .015, 5) })).sort((a, b) => b.w - a.w).slice(0, 4); const s = l.reduce((a, b) => a + b.w, 0); l.forEach((e, k) => { si[i * 4 + k] = e.k; sw[i * 4 + k] = e.w / s; }); } g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4)); return g; }
+export const once = <T>(k: string, f: () => T): T => once_(k, f); const geoCache: Record<string, any> = {}; const once_ = <T>(k: string, f: () => T): T => geoCache[k] ??= f();
 
 export abstract class Creature {
   root = new THREE.Group(); mats: THREE.MeshStandardMaterial[] = []; flash = 0; height = 1.4; t = Math.random() * 9; onStep?: () => void; tip = new THREE.Vector3();
