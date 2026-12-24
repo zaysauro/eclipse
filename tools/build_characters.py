@@ -416,6 +416,7 @@ def grow_hair(B):
     def crom(C, n):
         from scipy.interpolate import CubicSpline; u_ = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(C, axis=0), axis=1))]); return CubicSpline(u_/u_[-1], C)(np.linspace(0, 1, n))
     q = BG['body'][:, :, 0]; hv = B.W[:, BI['head']] > .5; F = tris(q[hv[q].all(1)]); FC = B.V[F].mean(1); sel = hairline(B, FC) > .02
+    if 'under' in st: sel &= FC[:, 1] < B.V[np.unique(BG['helper-l-eye'][:, :, 0])].mean(0)[1]+st['under']   # nothing grows through a hat
     F = F[sel]; N = normals(B.V, tris(q)); A = np.linalg.norm(np.cross(B.V[F[:, 1]]-B.V[F[:, 0]], B.V[F[:, 2]]-B.V[F[:, 0]]), axis=1)
     headv = np.where(hv)[0]; headv = headv[headv < 13380]; T = cKDTree(B.V[headv]); nv = np.where((BW[:, BI['neck']]+BW[:, BI['chest']]+BW[:, BI['clav.L']]+BW[:, BI['clav.R']] > .5))[0]; nv = nv[nv < 13380]; TN = cKDTree(B.V[nv])
     eye = B.V[np.unique(BG['helper-l-eye'][:, :, 0])].mean(0); hc = np.array([0, eye[1]+.3, eye[2]-.95]); top = B.J['headtop'][1]
@@ -651,6 +652,11 @@ class Pack:
     def add(s, a):
         while len(s.buf) % 4: s.buf += b'\0'
         o = len(s.buf); b = a if isinstance(a, (bytes, bytearray)) else a.tobytes(); s.buf += b; return [o, len(b)]
+def planes(a, bits=16):
+    """neighbouring vertices are alike: store the differences, low bytes and high bytes apart, and let gzip see it"""
+    a = np.asarray(a).reshape(len(a), -1); t = np.uint16 if bits == 16 else np.uint8; d = np.diff(a.astype(np.int64), axis=0, prepend=0).astype(t); 
+    if bits == 8: return d.T.copy().tobytes()
+    z = np.where(d < 32768, d.astype(np.uint32)*2, (65536-d.astype(np.uint32))*2-1).astype(np.uint16).T; return (z & 255).astype(np.uint8).tobytes()+(z >> 8).astype(np.uint8).tobytes()
 def _job(name):
     B, tex = build(CAST[name]); B.c = None; B.tree = B.ttree = None; return B, tex
 def main():
@@ -666,8 +672,8 @@ def main():
         ms = []; tot = 0
         for m in B.meshes:
             V = m.V*.1; F = m.F; N = m.N if m.N is not None else normals(V, F); W = np.pad(m.W, ((0, 0), (0, max(0, nb-m.W.shape[1]))))[:, :nb]; I = np.argsort(-W, 1)[:, :4]; w = np.take_along_axis(W, I, 1); w /= w.sum(1, keepdims=True); wi = np.round(w*255).astype(int); wi[:, 0] += 255-wi.sum(1)
-            lo, hi = V.min(0), V.max(0); sc = np.maximum(hi-lo, 1e-6); e = {'name': m.name, 'mat': m.mat, 'n': len(V), 'lo': lo.round(6).tolist(), 'sc': sc.round(6).tolist(), 'pos': pk.add(np.round((V-lo)/sc*65535).astype('<u2')), 'nor': pk.add(np.round(np.clip(N, -1, 1)*127).astype('i1')),
-                 'uv': pk.add(m.uv.astype('<f4')), 'trim': pk.add(np.clip(m.trim, 0, 2).astype('<f4')), 'si': pk.add(I.astype('u1')), 'sw': pk.add(wi.astype('u1')), 'idx': pk.add(F.astype('<u2' if len(V) < 65536 else '<u4')), 'nt': len(F)*3}
+            lo, hi = V.min(0), V.max(0); sc = np.maximum(hi-lo, 1e-6); e = {'name': m.name, 'mat': m.mat, 'n': len(V), 'lo': lo.round(6).tolist(), 'sc': sc.round(6).tolist(), 'pos': pk.add(planes(np.round((V-lo)/sc*16383))), 'nor': pk.add(planes(np.round(np.clip(N, -1, 1)*127), 8)), 'ul': m.uv.min(0).round(6).tolist(), 'us': np.maximum(np.ptp(m.uv, axis=0), 1e-6).round(6).tolist(),
+                 'uv': pk.add(planes(np.round((m.uv-m.uv.min(0))/np.maximum(np.ptp(m.uv, axis=0), 1e-6)*16383))), 'trim': pk.add(planes(np.round(np.clip(m.trim, 0, 2)*8191))), 'si': pk.add(planes(I, 8)), 'sw': pk.add(planes(wi, 8)), 'idx': pk.add(planes(F)), 'nt': len(F)*3}
             assert len(V) < 65536
             if m.morph: e['morph'] = {k: pk.add(np.round(np.clip(d*.1/.04, -1, 1)*32767).astype('<i2')) for k, d in m.morph.items()}
             ms.append(e); tot += len(F)

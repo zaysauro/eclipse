@@ -23,6 +23,9 @@ export async function loadCharacters(gz: Uint8Array): Promise<CharacterLibrary> 
   await MeshoptSimplifier.ready; const buf = await gunzip(gz), n = new DataView(buf).getUint32(0, true), base = 4 + n;
   const doc = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n)));
   const view = (T: any, [o, len]: number[]) => new T(buf, base + o, len / T.BYTES_PER_ELEMENT);
+  const bytes = new Uint8Array(buf, base);
+  /** undo planes(): differences, low bytes then high bytes, one component after another */
+  const p16 = (o: number, n: number, c: number) => { const r = new Uint16Array(n * c), hi = n * c; for (let k = 0; k < c; k++) { let v = 0; for (let i = 0; i < n; i++) { const q = o + k * n + i, z = bytes[q] | bytes[q + hi] << 8; v += z & 1 ? -((z + 1) >> 1) : z >> 1; r[i * c + k] = v; } } return r; }, p8 = (o: number, n: number, c: number) => { const r = new Uint8Array(n * c); for (let k = 0; k < c; k++) { let v = 0; for (let i = 0; i < n; i++) { v += bytes[o + k * n + i]; r[i * c + k] = v; } } return r; };
   const chars: Record<string, CharDef> = {};
   for (const [id, c] of Object.entries<any>(doc.chars)) {
     const idx = new Map<string, number>(); c.bones.forEach((b: any, i: number) => idx.set(b[0], i));
@@ -34,10 +37,10 @@ export async function loadCharacters(gz: Uint8Array): Promise<CharacterLibrary> 
       const P = new Float32Array(N * 3), NO = new Int8Array(N * 4), UV = new Float32Array(N * 2), TR = new Float32Array(N), SI = new Uint8Array(N * 4), SW = new Uint8Array(N * 4);
       const IX = N < 65536 ? new Uint16Array(NI) : new Uint32Array(NI); let o = 0, oi = 0;
       for (const m of group) {
-        const p = view(Uint16Array, m.pos), no = view(Int8Array, m.nor);
-        for (let i = 0; i < m.n; i++) for (let k = 0; k < 3; k++) { P[(o + i) * 3 + k] = m.lo[k] + p[i * 3 + k] / 65535 * m.sc[k]; NO[(o + i) * 4 + k] = no[i * 3 + k]; }
-        UV.set(view(Float32Array, m.uv), o * 2); TR.set(view(Float32Array, m.trim), o); SI.set(view(Uint8Array, m.si), o * 4); SW.set(view(Uint8Array, m.sw), o * 4);
-        const ix = view(m.n < 65536 ? Uint16Array : Uint32Array, m.idx); for (let i = 0; i < ix.length; i++) IX[oi + i] = ix[i] + o; oi += ix.length; o += m.n;
+        const p = p16(m.pos[0], m.n, 3), no = p8(m.nor[0], m.n, 3), uv = p16(m.uv[0], m.n, 2), tr = p16(m.trim[0], m.n, 1);
+        for (let i = 0; i < m.n; i++) for (let k = 0; k < 3; k++) { P[(o + i) * 3 + k] = m.lo[k] + p[i * 3 + k] / 16383 * m.sc[k]; NO[(o + i) * 4 + k] = no[i * 3 + k]; }
+        for (let i = 0; i < m.n; i++) { UV[(o + i) * 2] = m.ul[0] + uv[i * 2] / 16383 * m.us[0]; UV[(o + i) * 2 + 1] = m.ul[1] + uv[i * 2 + 1] / 16383 * m.us[1]; TR[o + i] = tr[i] / 8191; } SI.set(p8(m.si[0], m.n, 4), o * 4); SW.set(p8(m.sw[0], m.n, 4), o * 4);
+        const ix = p16(m.idx[0], m.nt / 3, 3); for (let i = 0; i < ix.length; i++) IX[oi + i] = ix[i] + o; oi += ix.length; o += m.n;
       }
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(NO, 4, true)); g.setAttribute('uv', new THREE.BufferAttribute(UV, 2));

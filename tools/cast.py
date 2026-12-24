@@ -323,3 +323,6 @@ CAST = {
  'warden': G(sex='male', age=.3, race={'caucasian': 1.}, muscle=.9, weight=.35, height=0.5, ideal=1., face='mask', shape={}, hair='none', hairc='#222222', skin=G(base='#d8d0c4', red='#c8bfb2', dark='#8d8579', lip='#c8bfb2', gold=1.), skin_keep=keep_head_hands(True, True), outfit=warden, tex=512, mats=G(
     marble=G(kind='porcelain', color='#cfc7ba', rough=.35, crack=1.), marbleplate=G(kind='porcelain', color='#e6ded0', trim='#e0b050', rough=.28, trimw=.018, crack=1.), sole=gold, vest=G(kind='cloth', color='#241c33', trim='#e0b867', rough=.85, pattern='brocade', trimw=.04, wear=1.), stole=G(kind='cloth', color='#8a1f26', trim='#e0b867', rough=.8, pattern='brocade', trimw=.03), gold=gold, mask=G(kind='porcelain', color='#fff6e4', rough=.15))),
 }
+
+import folk
+CAST.update(folk.FOLK)

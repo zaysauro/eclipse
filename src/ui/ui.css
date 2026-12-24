@@ -73,3 +73,9 @@ button.f:focus,button.f:hover,.f.sel{outline:none;background:rgba(226,171,84,.20
 
 @media(orientation:landscape){.touch #bar{top:auto;bottom:10px;right:auto;left:205px;width:190px;transform-origin:0 100%}}
 @media(orientation:portrait){.touch #party{bottom:auto;top:92px;transform-origin:0 0}}
+
+.bub{position:absolute;left:0;top:0;max-width:290px;width:max-content;padding:6px 13px 7px;background:rgba(15,13,14,.74);font-size:16.5px;line-height:1.28;text-align:center;border-radius:3px;transform-origin:50% 100%;will-change:transform}.bub b{display:block;font:400 13.5px Marcellus,serif}
+.tr{font-style:normal;font-size:13.5px;color:var(--dim);margin-left:.5em;font-family:Alegreya,serif;letter-spacing:0}
+#menu .sub{display:flex;flex-wrap:wrap;gap:4px 20px;margin-bottom:16px;padding-bottom:9px;border-bottom:1px solid var(--line)}#menu .sub button{color:var(--dim);font:400 16px Marcellus,serif;padding:3px 0;border-bottom:2px solid transparent}#menu .sub .on{color:var(--pap);border-color:var(--gold)}
+.pg{break-inside:avoid;margin:0 0 20px;padding:0 0 0 14px;border-left:2px solid var(--line)}.pg .m{margin:0;font-size:19px}.pg s{opacity:.7}
+#cho{max-height:56vh;overflow:auto}
