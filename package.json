@@ -7,6 +7,7 @@
   "scripts": {
     "assets": "python3 tools/build_characters.py",
     "build": "node tools/build.mjs",
+    "showcase": "node tools/build.mjs --showcase",
     "dev": "node tools/build.mjs --serve",
     "typecheck": "tsc --noEmit",
     "test": "node tools/test.mjs",

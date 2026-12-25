@@ -261,7 +261,7 @@ class Builder:
             for j in range(m): a, b = j*(n+1), j*(n+1)+n; N[a] = N[b] = (N[a]+N[b])/np.linalg.norm(N[a]+N[b])
         M = Mesh(name, mat, P, F, W, uv, trim, N); M.ring = n+1; M.closed = closed; s.meshes.append(M); return M, V
     # simulated cloth: panel hanging from hips / shoulders, skinned to bone chains ------------
-    def skirt(s, name, mat, y0, y1, a0, a1, flare=.9, chains=8, segs=3, rows=16, n=56, ragged=0., parent='hips', top_add=.2, gather=.06, hem=None, share=None, over=.09):
+    def skirt(s, name, mat, y0, y1, a0, a1, flare=.9, chains=8, segs=3, rows=16, n=56, ragged=0., parent='hips', top_add=.2, gather=.06, hem=None, share=None, over=.09, under=None):
         th = np.linspace(a0, a1, n+1); t, R, c = s.contour(y0)
         r0 = np.interp(th, np.concatenate([t, [np.pi]]), np.concatenate([R, R[:1]]))+top_add
         tt, R2, c2 = s.contour(s.J['hips'][1]); r2 = np.interp(th, np.concatenate([tt, [np.pi]]), np.concatenate([R2, R2[:1]]))+top_add+.05
@@ -298,6 +298,7 @@ class Builder:
         F = []
         for j in range(rows):
             for i in range(n):
+                if under and abs(th[i]+th[i+1])*.5 > under and j < rows*.8: continue   # hidden for good beneath the layer above
                 a, b, c_, d = j*(n+1)+i, j*(n+1)+i+1, (j+1)*(n+1)+i+1, (j+1)*(n+1)+i; F += [[a, d, c_], [a, c_, b]]
         uv = np.stack([np.tile(np.linspace(0, (a1-a0)*1.6, n+1), rows+1), np.repeat(np.linspace(0, 3, rows+1), n+1)], 1)
         e = np.repeat(np.arange(rows, -1, -1), n+1)*(y0-y1)/rows*.1; side = np.minimum(np.tile(np.arange(n+1), rows+1), np.tile(n-np.arange(n+1), rows+1))*.014 if not closed else 9
@@ -308,7 +309,7 @@ class Builder:
         yl = y1+ragged*(noise3(np.stack([t*7, t*0, t*0], 1), 1, 2)-.4)*2
         for j in range(rows+1):
             v = j/rows; w = half*(1+spread*v); top = ys-.28*t**2-.05
-            V[j] = np.stack([x0+t*w, top+(yl-top)*v, bz-.18-clear-back*np.sqrt(v)-.12*np.cos(t*9)*v+.62*t**2*(1-v)*(1)+.55*(1-ss(0, .12, v))], 1)
+            V[j] = np.stack([x0+t*w, top+(yl-top)*v, bz-.18-clear-back*np.sqrt(v)-.12*np.cos(t*9)*v+.62*t**2*(1-v)*(1)+(.18 if clear > .3 else .55)*(1-ss(0, .12, v))], 1)
         P = V.reshape(-1, 3); W = np.zeros((len(P), NB+len(s.extra)+chains*segs+8)); ids = np.zeros((chains, segs), int)
         for k in range(chains):
             col = int(round(k/(chains-1)*n)); par = 'chest'; names = []
@@ -330,7 +331,7 @@ class Builder:
     # rigid parts -----------------------------------------------------------------------
     def rigid(s, name, mat, V, F, bone, trim=None, uv=None):
         W = np.zeros((len(V), NB)); W[:, BI[bone]] = 1; s.meshes.append(Mesh(name, mat, V, F, W, uv, trim))
-    def dome(s, name, mat, center, axis, r, h, bone, lames=1, squash=1., n=22, m=8, cover=1.5, fwd=(0, 0, 1)):
+    def dome(s, name, mat, center, axis, r, h, bone, lames=1, squash=1., n=40, m=12, cover=1.5, fwd=(0, 0, 1)):
         """pauldron / knee style layered dome plate"""
         ax = np.asarray(axis, float); ax /= np.linalg.norm(ax); f = np.asarray(fwd, float); f -= ax*(f@ax); f /= np.linalg.norm(f); sd = np.cross(ax, f)
         for L in range(lames):

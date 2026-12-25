@@ -6,7 +6,7 @@ EYE = slice(14598, 14670)
 def eye(B): return B.V[EYE].mean(0)
 def arms_too(c, b, t): return isin(b, ['head', 'neck', 'eye', 'clav', 'uarm', 'larm']+HAND) | ((b == 'chest') & (c[:, 1] > 0))
 def shirt(B, mat, off=.10, to=.95, folds=.14, up=.3):
-    nk = B.J['neck'][1]; B.piece('shirt', mat, lambda c, b, t: isin(b, TORSO+['clav', 'uarm']) | ((b == 'larm') & (t < to)) | ((b == 'neck') & (c[:, 1] < nk+up)), off, 2, folds)
+    nk = B.J['neck'][1]; B.piece('shirt', mat, lambda c, b, t: (isin(b, TORSO+['clav', 'uarm']) & ((c[:, 1] > B.J['spine'][1]-.15) | isin(b, ['clav', 'uarm']))) | ((b == 'larm') & (t < to)) | ((b == 'neck') & (c[:, 1] < nk+up)), off, 2, folds)
 def vest(B, mat, gap=.25, off=.2, low=.3, folds=.06):
     w, nk = B.J['spine'][1], B.J['neck'][1]; B.piece('vest', mat, lambda c, b, t: isin(b, TORSO+['clav']) & (c[:, 1] > w-low) & ~((c[:, 2] > 0) & (np.abs(c[:, 0]) < gap+.5*ss_(w+1.2, nk, c[:, 1]))), off, 3, folds, .06)
 def hat(B, mat, band, R=1.75, crown=1.05, tilt=.08, droop=.22):
@@ -65,7 +65,7 @@ def maro(B, np_, ss, nz):
 def hesta(B, np_, ss, nz):
     """smith: arms bare, apron scorched, one long glove"""
     J = B.J; w = J['spine'][1]; nk = J['neck'][1]; trousers(B, ss, off=.12, folds=.16); boots2(B, ss, .42, off=.13); 
-    B.piece('shirt', 'shirt', lambda c, b, t: isin(b, TORSO+['clav']) | ((b == 'uarm') & (t < .42)) | ((b == 'neck') & (c[:, 1] < nk+.05)), .10, 2, .12)
+    B.piece('shirt', 'shirt', lambda c, b, t: (isin(b, TORSO+['clav']) & (c[:, 1] > w-.15)) | ((b == 'uarm') & (t < .42)) | ((b == 'neck') & (c[:, 1] < nk+.05)), .10, 2, .12)
     for s in 'LR': limb_ring(B, f'uarm.{s}', .42, .16, .15, 'shirt'); limb_ring(B, f'larm.{s}', .80, .30, .09, 'belt', bk=.6)
     apron(B, 'leather', J['lleg.L'][1]-1.6); belt(B, w+.12, h=.40, add=.40); buckle2(B, w+.12, 2.6, .5, .5, .44)
     B.shell('longglove', 'leather', lambda c, b, t: (isin(b, HAND) | ((b == 'larm') & (t > .25))) & (c[:, 0] < 0), .07); limb_ring(B, 'larm.R', .28, .16, .18, 'belt', bk=-.6)

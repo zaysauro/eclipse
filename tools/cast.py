@@ -12,8 +12,9 @@ def keep_head_hands(neck=True, hands=True):
         if hands: m |= isin(bn, HAND) | ((bn == 'larm') & (ft > .8))
         return m
     return k
-def trousers(B, ss, mat='trousers', off=.09, folds=.05, to=.95):
-    B.piece('trousers', mat, lambda c, b, t: (b == 'hips') | ((b == 'spine') & (c[:, 1] < B.J['spine'][1]+.4)) | (b == 'uleg') | ((b == 'lleg') & (t < to)), off, 2, folds)
+def trousers(B, ss, mat='trousers', off=.09, folds=.05, to=.95, frm=None):
+    """frm: start this far down the thigh, for figures whose robe never shows more"""
+    B.piece('trousers', mat, lambda c, b, t: ((frm is None) & ((b == 'hips') | ((b == 'spine') & (c[:, 1] < B.J['spine'][1]+.4)))) | ((b == 'uleg') & (t > (frm or -9))) | ((b == 'lleg') & (t < to)), off, 2, folds)
 def boots(B, ss, mat='boots', cuff=.18, off=.13, flare=.16, sole=.16):
     def shp(V, d, T): return np.where(d == 'lleg', flare*(1-ss(cuff, cuff+.3, T))+.05, 0)
     B.piece('boots', mat, lambda c, b, t: ((b == 'lleg') & (t > cuff)) | isin(b, ['foot', 'toes']), off, 3, .03, .06, shp)
@@ -36,6 +37,25 @@ _names = None
 def B_I(n):
     import build_characters as bc
     return bc.BI[n]
+def baldric(B, name, side, add, mat='belt', w=.15, low=-1.35):
+    """a strap from one hip over the other shoulder: it follows the ribs up, climbs beside the neck and comes down the back"""
+    J = B.J; sh = J['uarm.L'][1]; tv = B.tv[B.torso]; xs = side*.60*abs(J['uarm.L'][0]); y0 = J['chest'][1]+low; near = tv[(np.abs(tv[:, 0]-xs) < .18) & (tv[:, 1] > sh-.8)]; top = near[:, 1].max()+add*.8; zt = near[near[:, 1].argmax(), 2]
+    th = np.linspace(-np.pi, np.pi, 361)
+    def at(y, x, front):   # the point on the figure's outline at this height and this far to the side
+        t, R, c = B.contour(y); r = np.interp(th, np.concatenate([t, [np.pi]]), np.concatenate([R, R[:1]]))+add; m = np.cos(th) > 0 if front else np.cos(th) < 0; X, Z = np.sin(th)*r, c[1]+np.cos(th)*r; k = np.where(m)[0][np.abs(X[m]-x).argmin()]; return np.array([X[k], y, Z[k]])
+    t0, R0, c0 = B.contour(y0); hip = at(y0, -side*9, True); ys = np.linspace(y0+.12, sh-.35, 11); f = (ys-y0)/(sh-.35-y0); xx = hip[0]*(1-f)+xs*f
+    P = [hip]+[at(y, x, True) for y, x in zip(ys, xx)]; back = [at(y, x, False) for y, x in zip(ys, xx)]
+    zf, zb = P[-1][2], back[-1][2]; P += [np.array([xs, top-.42*abs(u)**2.2*(top-sh+.35), zt+(zf-zt)*u if u > 0 else zt+(zt-zb)*u]) for u in (.66, .33, 0, -.33, -.66)]+back[::-1]
+    P = np.array(P); n = len(P)
+    for _ in range(3): P = P*.5+(np.roll(P, 1, 0)+np.roll(P, -1, 0))*.25
+    q = np.concatenate([P, P[:1]]); s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))]); m = 72; u = np.linspace(0, s[-1], m+1); C = np.stack([np.interp(u, s, q[:, k]) for k in range(3)], 1)
+    T = np.roll(C[:-1], -1, 0)-np.roll(C[:-1], 1, 0); T = np.concatenate([T, T[:1]]); T /= np.linalg.norm(T, axis=1, keepdims=True); mid = np.array([xs*.35, J['chest'][1]+.3, c0[1]]); N = C-mid; N -= T*(N*T).sum(1, keepdims=True); N /= np.linalg.norm(N, axis=1, keepdims=True); D = np.cross(T, N)
+    V = np.concatenate([C+D*a+N*b for a, b in ((w, -.05), (w*.9, .03), (-w*.9, .03), (-w, -.05))]); F = []; k1 = m+1
+    for r in range(3):
+        for i in range(m): a, b, c, d = r*k1+i, r*k1+i+1, (r+1)*k1+i+1, (r+1)*k1+i; F += [[a, d, c], [a, c, b]]
+    F = np.array(F); g = np.cross(V[F[:, 1]]-V[F[:, 0]], V[F[:, 2]]-V[F[:, 0]]); nn = np.tile(N, (4, 1))[F[:, 0]]
+    if (g*nn).sum() < 0: F = F[:, ::-1]
+    W = B.tw[B.torso[B.ttree.query(V)[1]]]; B.meshes.append(T_.bc().Mesh(name, mat, V, F, W, np.stack([np.tile(u*2, 4), np.repeat([0, .1, .9, 1], k1)], 1), np.repeat([0, .02, .02, 0], k1)))
 def belt(B, y, mat='belt', h=.34, add=.12, name='belt', cy=None):
     cy = y if cy is None else cy
     B.lathe(name, mat, [(y+h/2-.02, cy, 1, add-.05, 0), (y+h/2, cy, 1, add, 0), (y+h/2-.05, cy, 1, add+.05, 0), (y-h/2+.05, cy, 1, add+.05, 0), (y-h/2, cy, 1, add, 0), (y-h/2+.02, cy, 1, add-.05, 0)], n=56, uvs=(12, 1))
@@ -129,7 +149,7 @@ def ilse(B, np_, ss, nz):
     # shoulder: engraved brass plates over a short half-cape
     s = J['uarm.L']; B.dome('pauldron', 'brass', s+[.12, .18, 0], [.66, .74, .02], .92, .64, 'uarm.L', 3); limb_ring(B, 'uarm.L', .52, .16, .26, 'belt', bk=1.2)
     halfcape(B, 'capelet', 'cape', 1, .2, J['spine'][1]-.6)
-    B.lathe('strap', 'belt', [(lambda t: J['chest'][1]+.43-1.55*np.sin(t), J['chest'][1]+.3, 1, .25, 0), (lambda t: J['chest'][1]+.41-1.55*np.sin(t), J['chest'][1]+.3, 1, .31, 0), (lambda t: J['chest'][1]+.15-1.55*np.sin(t), J['chest'][1]+.3, 1, .31, 0), (lambda t: J['chest'][1]+.13-1.55*np.sin(t), J['chest'][1]+.3, 1, .25, 0)], n=48)
+    baldric(B, 'strap', -1, .34)
     # the pendant her brother left
     p, n = surf(B, nk-.9, .16, .20); 
 def halfcape(B, name, mat, side, x0, y1, chains=4, segs=3):
@@ -167,7 +187,10 @@ def teo(B, np_, ss, nz):
     # hinged thigh plates
     for sg, nm in ((1, 'tasL'), (-1, 'tasR')): B.skirt(nm, 'iron', w-.05, J['hips'][1]-2.1, min(sg*.55, sg*1.75), max(sg*.55, sg*1.75), .05, 2, 2, 10, 14, 0, 'hips', .48, 0, None, 'mailskirt', .13)
     belt(B, w+.10, h=.5, add=.42); buckle2(B, w+.10, 0, .58, .74, .62); studs(B, w+.10, [a for a in np.linspace(-2.8, 2.8, 17) if abs(a) > .45], .50, .05, 'brass')
-    B.lathe('baldric', 'belt', [(lambda t, e=e: J['chest'][1]+.2+e+1.45*np.sin(t), J['chest'][1]+.2, 1, a, 0) for e, a in ((.20, .40), (.18, .47), (-.18, .47), (-.20, .40))], n=52); buckle2(B, J['chest'][1]+.62, .30, .56, .48, .46, bone='chest')
+    bt = np.linspace(-np.pi, np.pi, 53); y0 = J['chest'][1]+.2; hs = np.linspace(-1.45, .9, 10)
+    def ring(h): t, R, _ = B.contour(y0+h); return np.interp(bt, np.concatenate([t, [np.pi]]), np.concatenate([R, R[:1]]))
+    RR = np.array([ring(h) for h in hs]); by = np.clip((1.45*np.sin(bt)-hs[0])/(hs[-1]-hs[0]), 0, 1)*9; bi = np.minimum(by.astype(int), 8); bk_ = np.arange(53); bs = np.minimum((RR[bi, bk_]*(1-by+bi)+RR[bi+1, bk_]*(by-bi))/ring(0), 1.02)   # the strap lies on the ribs it crosses, not on a hoop round the chest
+    B.lathe('baldric', 'belt', [(lambda t, e=e: J['chest'][1]+.2+e+1.45*np.sin(t), J['chest'][1]+.2, bs, a, 0) for e, a in ((.20, .40), (.18, .47), (-.18, .47), (-.20, .40))], n=52); buckle2(B, J['chest'][1]+.62, .30, .56, .48, .46, bone='chest')
     # the keys of a gate that is gone
     p, n = surf(B, w-.15, .95, .86); ids = cord(B, 'keycord', 'belt', 'hips', p, .34, .03, 2); c = p-[0, .52, 0]; g = [torus(.20, .025, 20, 6, c, (0, 0, 1))]
     for k, (a, L) in enumerate(((-.42, .92), (0, 1.15), (.40, .78))):
@@ -201,12 +224,12 @@ def sabaton(B, ss, s, mat='iron', n=5):
             for i in range(m): p = j*(m+1)+i; F += [[p, p+m+1, p+m+2], [p, p+m+2, p+1]]
         V = np.array(V); F = np.array(F)[:, ::-1]; flex(B, f'sab{k}', mat, V, F, s); B.meshes[-1].trim = np.array(tr)*.5
 def oriel(B, np_, ss, nz):
-    J = B.J; w = J['spine'][1]; nk = J['neck'][1]; trousers(B, ss, 'underrobe', .06, .04); boots2(B, ss, .72, off=.06, welt=.10)
-    B.piece('robe', 'robe', lambda c, b, t: isin(b, TORSO+['clav', 'uarm']) | ((b == 'larm') & (t < .3)) | ((b == 'neck') & (c[:, 1] < nk+.55)), .11, 2, .16, drape=(1., .25))
+    J = B.J; w = J['spine'][1]; nk = J['neck'][1]; trousers(B, ss, 'underrobe', .06, .04, frm=.6); boots2(B, ss, .72, off=.06, welt=.10)
+    B.piece('robe', 'robe', lambda c, b, t: (isin(b, TORSO+['clav', 'uarm']) & ((c[:, 1] > w-.15) | isin(b, ['clav', 'uarm']))) | ((b == 'larm') & (t < .3)) | ((b == 'neck') & (c[:, 1] < nk+.55)), .11, 2, .16, drape=(1., .25))
     B.piece('undersleeve', 'underrobe', lambda c, b, t: (b == 'larm') & (t < .97) & (t > .1), .08, 2, .07)
-    B.skirt('robe_skirt', 'robe', w+.35, .62, -np.pi, np.pi, .09, 14, 4, 26, 126, 0, 'hips', .18, .05)
+    B.skirt('robe_skirt', 'robe', w+.35, .62, -np.pi, np.pi, .09, 14, 4, 26, 126, 0, 'hips', .18, .05, under=1.15)
     # open over-mantle that trails behind, and bell sleeves that fall past the hand
-    B.skirt('overrobe', 'over', w+.65, .38, .55, 2*np.pi-.55, .16, 11, 4, 24, 90, 0, 'hips', .32, .07, lambda th: .9*np.exp(-((np.abs(th-np.pi)-2.5)/.5)**2), 'robe_skirt')
+    B.skirt('overrobe', 'over', w+.65, .38, .55, 2*np.pi-.55, .16, 11, 4, 24, 90, 0, 'hips', .32, .07, lambda th: .9*np.exp(-((np.abs(th-np.pi)-2.5)/.5)**2), 'robe_skirt', .15)
     def op(c): return (c[:, 2] > 0) & (np.abs(c[:, 0]) < .42+.25*ss(w+1, nk, c[:, 1]))
     B.piece('overtop', 'over', lambda c, b, t: (isin(b, ['spine', 'chest', 'clav']) | (b == 'uarm') | ((b == 'larm') & (t < .30))) & ~op(c) & (c[:, 1] > w+.3), .20, 2, .22, .06, drape=(1., .35), sleeve=.10)
     for s, sg in (('L', 1), ('R', -1)): bell_sleeve(B, s, 'over')
@@ -250,7 +273,7 @@ def vane(B, np_, ss, nz):
     B.piece('coat', 'coat', lambda c, b, t: isin(b, TORSO+['clav', 'uarm', 'larm']) & (t < .9) | ((b == 'neck') & (c[:, 1] < J['neck'][1]+.3)), .16, 3, .04)
     B.skirt('coat_tail', 'coat', w+.2, J['lleg.L'][1]-2.2, .16, 2*np.pi-.16, .07, 9, 3, 18, 72, 0, 'hips', .22, .07); collar(B, 'coat', 1.15, .4, .22); belt(B, w+.15, h=.42, add=.26); buckle(B, w+.15, add=.36)
     for k, sg in (('L', 1), ('R', -1)): B.dome('ep', 'gold', J[f'uarm.{k}']+[0, .3, 0], [sg*.25, 1, 0], .8, .3, f'clav.{k}', 1)
-    gloves(B, off=.04); cuff(B, 'coatlining', .6, .9, .24, .1); B.cape('cape', 'cape', J['foot.L'][1]+1.6, 1.35, 6, 4, 20, 28, 0, .3)
+    gloves(B, off=.04); cuff(B, 'coatlining', .6, .9, .24, .1); B.cape('cape', 'cape', J['foot.L'][1]+1.6, 1.35, 6, 4, 20, 28, 0, .3, 0., .18)
 # ------------------------------------------------------------------ the Hollow and their betters
 def hollow(B, np_, ss, nz):
     J = B.J; w = J['spine'][1]; rag = lambda c, k: nz(c*[1, .6, 1], k, 3) > .2
@@ -293,11 +316,11 @@ def helm(B, mat='plate', crest=True):
 def knight(B, np_, ss, nz):
     J = B.J; w = J['spine'][1]; B.piece('mail', 'mail', lambda c, b, t: ~isin(b, ['foot', 'toes', 'head']), .12, 2, .03); boots(B, ss, 'plate', .7, .2, 0)
     plates(B, ss); helm(B); collar(B, 'plate', .7, .9, .3, -.05, .34, 'gorget'); belt(B, w+.12, 'gold', .4, .42); gloves(B, 'mail', .8, .08)
-    B.skirt('surcoat', 'surcoat', w+.15, J['lleg.L'][1]-2.2, -np.pi, np.pi, .08, 8, 3, 16, 80, .6, 'hips', .36, .1); B.cape('cape', 'cape', J['foot.L'][1]+1.2, 1.75, 6, 4, 20, 30, 0, .3, .9)
+    B.skirt('surcoat', 'surcoat', w+.15, J['lleg.L'][1]-2.2, -np.pi, np.pi, .08, 8, 3, 16, 80, .6, 'hips', .36, .1); B.cape('cape', 'cape', J['foot.L'][1]+1.2, 1.75, 6, 4, 20, 30, 0, .3, .9, .66)
 def warden(B, np_, ss, nz):
     J = B.J; w = J['spine'][1]; B.piece('under', 'marble', lambda c, b, t: ~isin(b, ['head', 'foot', 'toes']), .06, 3, .02); boots(B, ss, 'gold', .55, .16, 0)
     plates(B, ss, 'marbleplate', 1.1); collar(B, 'gold', 1.5, .95, .8, -.1, .4); belt(B, w+.2, 'gold', .6, .42); gloves(B, 'marble', .8, .05)
-    B.skirt('vestment', 'vest', w+.3, .5, .3, 2*np.pi-.3, .12, 9, 3, 20, 90, 1.2, 'hips', .36, .15); B.skirt('stole', 'stole', w+.4, 1.4, -.42, .42, .2, 3, 3, 14, 16, .4, 'hips', .5, .02); B.cape('cape', 'vest', 0.6, 2.0, 7, 4, 22, 36, 0, .5, 1.6, .7)
+    B.skirt('vestment', 'vest', w+.3, .5, .3, 2*np.pi-.3, .12, 9, 3, 20, 90, 1.2, 'hips', .36, .15); B.skirt('stole', 'stole', w+.4, 1.4, -.42, .42, .2, 3, 3, 14, 16, .4, 'hips', .5, .02); B.cape('cape', 'vest', 0.6, 2.0, 7, 4, 22, 36, 0, .5, 1.6, .7, .45)
 
 FACE_F = {'mouth/mouth-scale-horiz-decr': .25}
 G = lambda **k: k

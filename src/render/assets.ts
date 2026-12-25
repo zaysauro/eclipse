@@ -4,7 +4,7 @@ export interface CharMeshDef { name: string; mat: string; n: number; geometry: T
 export interface ChainDef { bones: string[]; tip: [number, number, number]; kind: 'skirt' | 'cape' | 'mantle' | 'hair' | 'dangle' | 'sleeve' | 'veil' }
 export interface CharDef {
   id: string; bones: { name: string; parent: number; pos: THREE.Vector3 }[]; meshes: CharMeshDef[]; tex: Blob; chains: ChainDef[];
-  eye: number[]; height: number; mats: Record<string, any>; palm: { L: number; R: number }; texture?: THREE.Texture;
+  eye: number[]; height: number; mats: Record<string, any>; palm: { L: number; R: number }; texture?: THREE.Texture; /** how thick thigh and shin are with everything worn on them */ girth?: [number, number];
 }
 /** v: how the ground passes under the planted feet, metres per second at the reference leg length; c: contact of the left and right foot, two bytes a frame */
 export interface ClipDef { name: string; t: number; n: number; q: Int16Array; h: Float32Array; v: number[]; c: Uint8Array }
