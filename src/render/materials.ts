@@ -48,13 +48,13 @@ const BODY: Record<string, string> = {
    #ifdef PAT_BROCADE
    {vec2 c=vUv2*uMot;c.x+=mod(floor(c.y),2.)*.5;vec2 f=fract(c)-.5;f.x=abs(f.x);float a=atan(f.x,f.y),r=length(f);float aa=max(fwidth(c.x),fwidth(c.y));
     float og=abs(f.x*1.15+.29*cos(f.y*6.2832)-.29)-.018;float bud=r-(.15+.055*cos(a*6.)+.02*cos(a*12.));float bl=length((f-vec2(.17,.13))*vec2(1.,1.9))-.075;float bl2=length((f-vec2(.15,-.17))*vec2(1.6,1.))-.07;float vein=abs(bud+.045)-.008;
-    float m=max(max(smoothstep(aa,-aa,og),smoothstep(aa,-aa,bud)*(1.-smoothstep(aa,-aa,vein)*.8)),max(smoothstep(aa,-aa,bl),smoothstep(aa,-aa,bl2)));m=mix(m,.32,smoothstep(.05,.20,aa));
-    col=mix(col*.92,col*1.26+uTrim*.04,m);ro=mix(ro,ro-.24,m);hgt+=m*1.1;dN*=1.-.45*m;}
+    float m=max(max(smoothstep(aa,-aa,og),smoothstep(aa,-aa,bud)*(1.-smoothstep(aa,-aa,vein)*.8)),max(smoothstep(aa,-aa,bl),smoothstep(aa,-aa,bl2)));m=mix(m,.32,smoothstep(.03,.12,aa));
+    col=mix(col*.94,col*1.16+uTrim*.018,m);ro=mix(ro,ro-.20,m);hgt+=m*.18;dN*=1.-.45*m;}
    #endif
    col*=.80+.40*big;col*=.66+.52*dH;col*=.92+.16*dV;ro+=.06*big;
    float ed=e+(vn(P*60.)-.5)*.0035*uWear;
    if(uTrimW>0.){float a=uTrimW*.35,b=uTrimW*1.25,w=.0007+fwidth(ed);float tr=smoothstep(a-w,a,ed)*smoothstep(b,b-w,ed);float fine=smoothstep(b+.0035-w,b+.0045,ed)*smoothstep(b+.0085+w,b+.0075,ed);float mid=(ed-a)/(b-a);float cord=.5+.5*cos(mid*12.566);tr=max(tr,fine);tr*=mix(1.,smoothstep(.35,.6,vn(P*14.)),uWear*.8);
-    float tw=.5+.5*sin((P.x+P.z)*900.+P.y*900.+mid*6.);col=mix(col,uTrim*(.55+.35*cord+.25*tw),tr);me=mix(me,.8,tr);ro=mix(ro,.36+.12*tw,tr);hgt+=tr*(1.6+cord*.8);col*=1.-.45*smoothstep(a+w*2.,a-w,ed)*step(a*.3,ed);}
+    float tw=.5+.5*sin((P.x+P.z)*900.+P.y*900.+mid*6.);tw=mix(tw,.5,smoothstep(.12,.42,fwidth(P.x+P.z+P.y)*143.));cord=mix(cord,.5,smoothstep(.2,.6,fwidth(mid)*2.));col=mix(col,uTrim*(.55+.35*cord+.25*tw),tr);me=mix(me,.8,tr);ro=mix(ro,.36+.12*tw,tr);hgt+=tr*(1.6+cord*.8);col*=1.-.45*smoothstep(a+w*2.,a-w,ed)*step(a*.3,ed);}
    if(uWear>0.){float dirt=smoothstep(.45,.0,vOP.y)*.55+fbm2(P*9.)*.25;col=mix(col,vec3(.10,.08,.06),dirt*uWear*.7);if(ed<.02*uWear&&vn(P*38.)>.35+ed*28.)discard;}
    {vec3 vd=normalize(vViewPosition);float fz=pow(1.-abs(dot(normalize(normal+dN*.5),vd)),2.6);emi+=uSunCol*(col*.35+.012)*fz*uFuzz*(.35+.65*dH);}`,
   leather: `
@@ -99,10 +99,10 @@ const BODY: Record<string, string> = {
   porcelain: `float n=fbm(P*4.);if(uCrack>0.){vec2 v=voro(P*3.1+fbm2(P*6.)*.5);float g=smoothstep(.030,.010,v.y)*smoothstep(.40,.55,vn(P*2.3+5.));col=mix(col,uTrim,g);me=mix(me,1.,g);ro=mix(ro,.3,g);emi+=vec3(1.,.55,.16)*g*(.5+uGlow*.5);}col*=.86+.2*n;vec3 vd=normalize(vViewPosition);float fz=pow(1.-abs(dot(normal,vd)),2.5);col=mix(col,col*vec3(1.02,.84,.72),fz*.5);float ed=vTrim;if(uTrimW>0.){float tr=smoothstep(uTrimW,uTrimW-.002,ed);col=mix(col,uTrim,tr);me=mix(me,1.,tr);ro=mix(ro,.3,tr);hgt+=tr;}`,
   mask: `col*=.9+.14*fbm(P*6.);vec2 q=vUv2;float ex=abs(q.x)-.31;float eye=length(vec2(ex*1.,(q.y+.0)*1.9+ex*.35))-.165;float hol=smoothstep(.02,-.02,eye);float tear=smoothstep(.022,.012,abs(abs(q.x)-.31))*smoothstep(-1.05,-.8,q.y)*step(q.y,-.05)*.9;float br=smoothstep(.02,.008,abs(q.y-.30-.10*sin(clamp((abs(q.x)-.1)*4.,0.,3.1))))*step(.1,abs(q.x))*step(abs(q.x),.55);
    float lip=smoothstep(.02,-.01,length(vec2(q.x*.55,(q.y+.92)*1.6))-.085);col=mix(col,vec3(.55,.09,.08),lip*.85);col=mix(col,uTrim,max(tear,br));me=max(tear,br)*.9;col=mix(col,vec3(.004),hol);ro=mix(ro,.9,hol);emi+=uGlowC*uGlow*smoothstep(-.05,-.11,eye);ed_=vTrim;`,
-  skin: `vec3 vd=normalize(vViewPosition);dTri(normal,P,normalize(vNl),16.,15.,.30);col*=.90+.14*dH;float n=vn(P*60.);ro=mix(.44,.60,n)-.05*dH;vec3 L=normalize((viewMatrix*vec4(uSunDir,0.)).xyz);float nl=dot(normal,L);emi+=col*vec3(.75,.20,.10)*exp(-pow((nl+.10)/.32,2.))*.34*uSunCol;float fz=pow(1.-max(dot(normal,vd),0.),4.);emi+=col*vec3(.5,.3,.25)*fz*.18;`,
+  skin: `vec3 vd=normalize(vViewPosition);dTri(normal,P,normalize(vNl),16.,15.,.30);col*=.90+.14*dH;float n=vn(P*60.);ro=mix(.44,.60,n)-.05*dH;vec3 L=normalize((viewMatrix*vec4(uSunDir,0.)).xyz);float nl=dot(normal,L);emi+=col*vec3(.75,.20,.10)*exp(-pow((nl+.10)/.32,2.))*.20*uSunCol;float fz=pow(1.-max(dot(normal,vd),0.),4.);emi+=col*vec3(.5,.3,.25)*fz*.18;`,
   hair: `float u=vUv2.x,t=vUv2.y;float s=vn(vec3(u*26.,t*1.1,3.));float s2=vn(vec3(u*90.,t*2.4,8.));float ac=abs(fract(u*1.)*2.-1.);float lock=vn(vec3(floor(u*1.)*7.3,t*.7,1.));col*=vTrim*(.62+.62*s)*(.72+.52*s2)*(.80+.4*lock);col*=mix(.42,1.22,smoothstep(0.,.62,t));ro=.44+.22*s2;
    vec3 vd=normalize(vViewPosition);vec3 L=normalize((viewMatrix*vec4(uSunDir,0.)).xyz);vec3 T;{vec3 px=dFdx(-vViewPosition),py=dFdy(-vViewPosition);T=normalize(px*dFdy(vUv2.x)-py*dFdx(vUv2.x)+vec3(1e-7));}float sh=(s2-.5)*.42;vec3 H=normalize(L+vd);float th=dot(normalize(T+normal*sh),H);float sp=pow(sqrt(max(1.-th*th,0.)),90.);float th2=dot(normalize(T+normal*(sh-.24)),H);float sp2=pow(sqrt(max(1.-th2*th2,0.)),20.);
-   float vis=.30+.70*smoothstep(-.3,.4,dot(normal,L));emi+=uSunCol*(sp*.26+sp2*.30*col*2.6)*vis*.6;emi+=uSunCol*col*pow(max(dot(-vd,L),0.),4.)*1.1;vec3 up=normalize((viewMatrix*vec4(0.,1.,0.,0.)).xyz);float th3=dot(normalize(T+normal*sh),normalize(up+vd));emi+=vec3(.30,.40,.52)*(col+.02)*pow(sqrt(max(1.-th3*th3,0.)),14.)*.22;
+   float vis=.30+.70*smoothstep(-.3,.4,dot(normal,L));emi+=uSunCol*(sp*.26+sp2*.30*col*2.6)*vis*.6;emi+=uSunCol*col*pow(max(dot(-vd,L),0.),4.)*1.1;vec3 up=normalize((viewMatrix*vec4(0.,1.,0.,0.)).xyz);float th3=dot(normalize(T+normal*sh),normalize(up+vd));emi+=vec3(.30,.40,.52)*(col+.02)*pow(sqrt(max(1.-th3*th3,0.)),14.)*.09;
    float edge=smoothstep(1.,.62,ac+(s2-.5)*.5);float al=edge*(1.-smoothstep(.42,1.,t+(s-.5)*.55+(s2-.5)*.35))*smoothstep(-.02,.05,t);diffuseColor.a=al;if(al<.30)discard;`,
   eye: `vec2 q=vUv2;float r=length(q);float front=step(0.,vNz);float a=atan(q.y,q.x);float ir=.50;float fib=vn(vec3(a*9.,r*6.,1.))*.6+vn(vec3(a*30.,r*3.,5.))*.4;vec3 scl=vec3(.86,.81,.77)*(1.-.45*smoothstep(.50,1.,r));scl=mix(scl,vec3(.70,.30,.24),smoothstep(.62,1.,r)*.5*vn(vec3(a*14.,r*3.,2.)));vec3 vd=normalize(vViewPosition);vec3 L=normalize((viewMatrix*vec4(uSunDir,0.)).xyz);
    vec3 iris=uTrim*(.55+1.3*fib)*mix(1.55,.42,smoothstep(.20,.50,r));iris+=uTrim*.9*smoothstep(.16,.0,length(q-vec2(.0,-.26)));iris=mix(iris,vec3(.004),smoothstep(.205,.18,r));iris*=smoothstep(.53,.44,r)*.88+.12;col=mix(scl,iris,smoothstep(ir+.035,ir-.02,r)*front);col*=mix(.38,1.,smoothstep(.60,.08,q.y));ro=mix(.24,.05,smoothstep(ir+.05,ir,r));
@@ -168,6 +168,8 @@ export function foliage(o: { map?: THREE.Texture; a: string; b: string; mode: nu
 /** default surface-library layer, tiles per metre and relief for each kind */
 const DEF: Record<string, [Layer, number, number]> = { cloth: ['linen', 11, 1], cloth_b: ['satin', 9, .7], leather: ['leather', 8, .9], metal: ['metal', 5.5, .30], blade: ['metal', 7, .2], wood: ['wood', 3, .9], hide: ['fur', 3.4, 1.1], stone: ['stone', .42, 1.1], cliff: ['strata', .16, 1.7] };
 /** Factory for every lit material in the game. */
+/** what use does to things: grease and dust gather where light does not reach, edges are rubbed bare */
+const CHAR_AGE = (k: string) => k === 'eye' || k === 'water' || k === 'blade' ? '' : `{float a_=smoothstep(.02,.92,ao_),gr=1.-a_;${k === 'metal' ? 'col=mix(col,col*vec3(.30,.25,.21),gr*.85);ro+=gr*.30;me-=gr*.25;float cw=smoothstep(.10,.42,cv_+(vn(P*55.)-.5)*.30);col=mix(col,col*1.35+.05,cw*.7);ro=mix(ro,.26,cw*.6);' : k === 'leather' ? 'col*=mix(vec3(.36,.30,.27),vec3(1.),a_);float cw=smoothstep(.08,.40,cv_+(vn(P*45.)-.5)*.35);col=mix(col,col*1.9+.022,cw*.55);ro+=cw*.12+gr*.10;' : k === 'cloth' ? 'col*=mix(vec3(.34,.33,.38),vec3(1.),a_);float cw=smoothstep(.12,.5,cv_+(vn(P*38.)-.5)*.3);col=mix(col,col*1.28+.008,cw*.5);' : k === 'skin' ? 'col*=mix(vec3(.62,.46,.42),vec3(1.),a_);emi*=mix(.15,1.,a_);' : k === 'hair' ? 'col*=mix(.40,1.,a_);emi*=mix(.25,1.,a_);' : 'col*=mix(vec3(.42,.36,.32),vec3(1.),a_);'}}`;
 export function surface(o: SurfOpts, skinned = false): THREE.MeshStandardMaterial {
   const char = ['cloth', 'leather', 'metal', 'porcelain', 'mask', 'skin', 'hair', 'eye', 'wood', 'hide', 'blade', 'water'].includes(o.kind); const dl = DEF[o.kind + (o.pattern === 'brocade' ? '_b' : '')] ?? DEF[o.kind] ?? ['stone', .4, 1];
   const m = new THREE.MeshStandardMaterial({ color: o.map ? '#ffffff' : o.color, roughness: o.rough ?? .8, metalness: o.metal ?? 0, map: o.map ?? null, side: o.side ?? (o.kind === 'cloth' || o.kind === 'hair' || o.kind === 'metal' ? THREE.DoubleSide : THREE.FrontSide) });
@@ -179,7 +181,7 @@ export function surface(o: SurfOpts, skinned = false): THREE.MeshStandardMateria
     bindGlobals(sh); Object.assign(sh.uniforms, u);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
 #ifdef IS_CHAR
-attribute float trim;
+attribute float trim;attribute vec2 ax;varying vec2 vAx;
 #endif
 #ifdef SHELL
 uniform float uShell,uFur;
@@ -191,7 +193,7 @@ transformed+=(normal*uShell+vec3(0.,-.42,-.55)*uShell*uShell)*uFur*trim;
 #endif`)
       .replace('#include <project_vertex>', `#include <project_vertex>
 #ifdef IS_CHAR
-vTrim=trim;
+vTrim=trim;vAx=ax;
 #else
 vTrim=1.;
 #endif
@@ -204,18 +206,28 @@ vWP=(modelMatrix*wp_).xyz;
 #ifdef IS_CHAR
 vTan=normalMatrix*vec3(0.,-1.,0.);
 #endif`);
+    if (char) sh.fragmentShader = sh.fragmentShader.replace('#include <aomap_fragment>', 'if(vAx.x+vAx.y>.001){float a1=mix(.25,1.,smoothstep(.0,.85,vAx.x));reflectedLight.indirectDiffuse*=a1;reflectedLight.indirectSpecular*=a1*a1;reflectedLight.directSpecular*=mix(.45,1.,a1);}');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 #define USE_CUSTOM 1
-varying float vTrim;varying vec3 vOP,vWP,vTan;varying vec2 vUv2;varying float vNz;varying vec3 vNl;${o.kind === 'ground' ? 'varying vec4 vCol;' : ''}${o.vcol ? 'varying vec3 vPaint;' : ''}
+varying float vTrim;varying vec3 vOP,vWP,vTan;varying vec2 vUv2;varying float vNz;varying vec3 vNl;
+#ifdef IS_CHAR
+varying vec2 vAx;
+#endif
+${o.kind === 'ground' ? 'varying vec4 vCol;' : ''}${o.vcol ? 'varying vec3 vPaint;' : ''}
 #ifdef SHELL
 uniform float uShell,uFd;
 #endif
 uniform float uLay,uK,uKs,uFuzz,uMot,uEng;uniform vec3 uTrim,uGlowC,uTint2,uFlashC;uniform float uTrimW,uWear,uCrack,uGlow,uScale,uMoss,uFlash,uDissolve,uRim,uWorldPulse;
 ${NOISE}`).replace('#include <fog_pars_fragment>', `#include <fog_pars_fragment>\n${BUMP}\n${DETAIL_GLSL}`)
       .replace('#include <emissivemap_fragment>', `
-{vec3 col=diffuseColor.rgb,emi=vec3(0.);float ro=roughnessFactor,me=metalnessFactor,hgt=0.,ed_=1.;vec3 P=vOP;dN=vec3(0.);dH=.5;dV=.5;
+{vec3 col=diffuseColor.rgb,emi=vec3(0.);float ro=roughnessFactor,me=metalnessFactor,hgt=0.,ed_=1.,ao_=1.,cv_=0.;
+#ifdef IS_CHAR
+if(vAx.x+vAx.y>.001){ao_=vAx.x;cv_=vAx.y*2.-1.;}
+#endif
+vec3 P=vOP;dN=vec3(0.);dH=.5;dV=.5;
 ${BODY[o.kind] ?? ''}
 normal=normalize(bump(normal,hgt,${char ? '.0016' : '.012'})+dN);
+${char ? CHAR_AGE(o.kind) : ''}
 diffuseColor.rgb=col;roughnessFactor=clamp(ro,.05,1.);metalnessFactor=clamp(me,0.,1.);totalEmissiveRadiance+=emi;
 #ifdef IS_CHAR
 {vec3 vd=normalize(vViewPosition);float fr=pow(1.-max(dot(normal,vd),0.),3.);vec3 L=normalize((viewMatrix*vec4(uSunDir,0.)).xyz);totalEmissiveRadiance+=uSunCol*fr*uRim*(.25+.75*max(dot(L,-vd)*.5+.5,0.))*(.15+col);

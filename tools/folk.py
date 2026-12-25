@@ -27,7 +27,7 @@ def satchel(B, side=1, mat='leather', strap='belt', y=None):
     J = B.J; w = J['spine'][1]; y = w-.75 if y is None else y; pouch(B, y, side*1.45, mat, (1.35, 1.15, .50), .42); pouch(B, y+.32, side*1.45, strap, (1.38, .55, .60), .42); e = J['chest'][1]+.35
     B.lathe('satchelstrap', strap, [(lambda t, d=d: e+d-side*1.75*np.sin(t), J['chest'][1]+.2, 1, a, 0) for d, a in ((.13, .36), (.12, .44), (-.12, .44), (-.13, .36))], n=52)
 def apron(B, mat, y1, bib=True, a=.95):
-    J = B.J; w = J['spine'][1]; nk = J['neck'][1]; B.skirt('apron', mat, w+.25, y1, -a, a, .07, 5, 3, 20, 30, 0, 'hips', .34, .05)
+    J = B.J; w = J['spine'][1]; nk = J['neck'][1]; B.skirt('apron', mat, w+.25, y1, -a, a, .07, 5, 3, 20, 30, 0, 'hips', .34, .05, None, next((k for k in ('dress_skirt', 'robe_skirt') if k in getattr(B, 'skirts', {})), None))
     if bib:
         B.piece('bib', mat, lambda c, b, t: isin(b, TORSO) & (c[:, 2] > 0) & (c[:, 1] > w-.1) & (c[:, 1] < nk-.75) & (np.abs(c[:, 0]) < 1.05-.25*ss_(w+1, nk, c[:, 1])), .30, 2, .04, .07)
         for sg in (-1, 1): g = [surf(B, y, sg*x, .34)[0] for y, x in ((nk-.85, .62), (nk-.45, .60), (nk-.12, .75))]; V, F = tube(g, .07, 6); B.rigid('bibstrap', 'belt', V, F, 'chest')

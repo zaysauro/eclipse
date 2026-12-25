@@ -13,7 +13,7 @@ def keep_head_hands(neck=True, hands=True):
         return m
     return k
 def trousers(B, ss, mat='trousers', off=.09, folds=.05, to=.95):
-    B.piece('trousers', mat, lambda c, b, t: (b == 'hips') | (b == 'uleg') | ((b == 'lleg') & (t < to)), off, 2, folds)
+    B.piece('trousers', mat, lambda c, b, t: (b == 'hips') | ((b == 'spine') & (c[:, 1] < B.J['spine'][1]+.4)) | (b == 'uleg') | ((b == 'lleg') & (t < to)), off, 2, folds)
 def boots(B, ss, mat='boots', cuff=.18, off=.13, flare=.16, sole=.16):
     def shp(V, d, T): return np.where(d == 'lleg', flare*(1-ss(cuff, cuff+.3, T))+.05, 0)
     B.piece('boots', mat, lambda c, b, t: ((b == 'lleg') & (t > cuff)) | isin(b, ['foot', 'toes']), off, 3, .03, .06, shp)
@@ -27,7 +27,11 @@ def boots(B, ss, mat='boots', cuff=.18, off=.13, flare=.16, sole=.16):
             for i in range(n): a, b, c, d = j*n+i, j*n+(i+1) % n, (j+1)*n+(i+1) % n, (j+1)*n+i; F += [[a, d, c], [a, c, b]]
         V.append([ring[:, 0].mean(), 0, ring[:, 1].mean()]); F += [[2*n+i, 3*n, 2*n+(i+1) % n] for i in range(n)]
         # heel
-        V = np.array(V); B.rigid('sole', 'sole', V, np.array(F), f'foot.{s}')
+        V = np.array(V); flex(B, 'sole', 'sole', V, np.array(F), s)
+def flex(B, name, mat, V, F, s):
+    """a sole bends where the foot bends"""
+    import build_characters as bc
+    W = np.zeros((len(V), bc.NB)); t = B.J[f'toes.{s}'][2]; k = T_.ss(t-.35, t+.30, V[:, 2]); W[:, B_I(f'foot.{s}')] = 1-k; W[:, B_I(f'toes.{s}')] = k; m = bc.Mesh(name, mat, V, F, W); m.loose = True; B.meshes.append(m)
 _names = None
 def B_I(n):
     import build_characters as bc
@@ -63,7 +67,7 @@ def cuff(B, mat, t0=.6, t1=.95, off=.2, fl=.14, name='cuff'):
 def boots2(B, ss, top=.2, mat='boots', off=.10, fold=0., foldmat=None, welt=.15):
     """fitted boots: shaft with ankle creases, optional turned-down top, stacked sole and heel, buckled straps are added by the caller"""
     def shp(V, d, T): return np.where(d == 'lleg', .05+.10*(1-ss(top, top+.4, T)), np.where(d == 'foot', .015, 0.))
-    B.piece('boots', mat, lambda c, b, t: ((b == 'lleg') & (t > top)) | isin(b, ['foot', 'toes']), off, 2, .10, .06, shp)
+    B.piece('boots', mat, lambda c, b, t: ((b == 'lleg') & (t > top)) | isin(b, ['foot', 'toes']), off, 2, .10, .06, shp); bt = B.meshes[-1]; bt.V[:, 1] = np.maximum(bt.V[:, 1], .20)   # the foot rests in the boot, the boot on its sole
     if fold: B.piece('bootfold', foldmat or mat, lambda c, b, t: (b == 'lleg') & (t > top-.02) & (t < top+fold), off+.09, 2, .03, .07, lambda V, d, T: .16*(1-ss(top, top+fold, T))+.02)
     for s in 'LR':
         f = B.tv[isin(B.dom, [B_I(f'foot.{s}'), B_I(f'toes.{s}')])]; z0, z1 = f[:, 2].min()-.10, f[:, 2].max()+.10; n = 30; ring = []
@@ -81,12 +85,12 @@ def boots2(B, ss, top=.2, mat='boots', off=.10, fold=0., foldmat=None, welt=.15)
         V, F = slab(ring, ((.26, .97), (.24, 1.05), (.13, 1.05), (.10, .98))); B.rigid('sole', 'sole', V, F, f'foot.{s}')
         hz = z0+(z1-z0)*.30; hr = ring.copy(); hr[:, 1] = np.minimum(hr[:, 1], hz); V, F = slab(hr, ((.16, .98), (.0, .93))); B.rigid('heel', 'sole', V, F, f'foot.{s}')
 def ilse(B, np_, ss, nz):
-    J = B.J; w = J['spine'][1]; nk = J['neck'][1]; trousers(B, ss, off=.07, folds=.10); boots2(B, ss, .02, fold=.20, foldmat='bootcuff')
+    J = B.J; w = J['spine'][1]; nk = J['neck'][1]; trousers(B, ss, off=.08, folds=.16); boots2(B, ss, .02, fold=.20, foldmat='bootcuff')
     for s in 'LR':
         limb_ring(B, f'lleg.{s}', .40, .17, .15, 'belt', bk=1.2 if s == 'L' else -1.2); limb_ring(B, f'lleg.{s}', .62, .17, .15, 'belt', bk=1.2 if s == 'L' else -1.2); limb_ring(B, f'lleg.{s}', .93, .18, .15, 'belt', tilt=.05, bk=1.4 if s == 'L' else -1.4)
     limb_ring(B, 'uleg.R', .42, .20, .17, 'belt', tilt=.05, bk=-.5); limb_ring(B, 'uleg.R', .58, .13, .17, 'belt', tilt=.04)
     # shirt, high cravat, laced waistcoat
-    B.piece('blouse', 'blouse', lambda c, b, t: (isin(b, TORSO+['clav']) & (c[:, 1] > w-.1)) | ((b == 'neck') & (c[:, 1] < nk+.35)), .05, 2, .05)
+    B.piece('blouse', 'blouse', lambda c, b, t: (isin(b, TORSO+['clav']) & (c[:, 1] > w-.1) & (c[:, 2] > 0) & (np.abs(c[:, 0]) < .62+.62*ss(w+1.0, nk, c[:, 1]))) | ((b == 'neck') & (c[:, 1] < nk+.35)), .05, 2, .10, drape=(.8, .0))
     def op(c): return (c[:, 2] > 0) & (np.abs(c[:, 0]) < .34+.62*ss(w+1.0, nk, c[:, 1]))
     B.piece('corset', 'corset', lambda c, b, t: isin(b, TORSO) & (c[:, 1] > w-.75) & (c[:, 1] < w+2.35) & ~((c[:, 2] > 0) & (np.abs(c[:, 0]) < .10+.35*ss(w+1.5, w+2.4, c[:, 1]))), .11, 2, 0, .05, lambda V, d, T: .035*np.abs(np.sin(np.arctan2(V[:, 0], V[:, 2])*9))**.5)
     g = []
@@ -98,7 +102,7 @@ def ilse(B, np_, ss, nz):
     p, n = surf(B, nk-.35, 0, .10); 
     for k, (x, L, wd) in enumerate(((-.10, 1.05, .42), (.09, .85, .40), (0, .55, .34))): strip(B, f'jabot{k}', 'cravat', 'chest', p+[x, .42, .04+.05*k], L, wd*.55, wd, (0, .12, 1), 2, 9, 4, .12, .05, bulge=.05)
     # long survey coat: wide lapels, turned cuffs, split tails
-    B.piece('coat', 'coat', lambda c, b, t: (isin(b, ['spine', 'chest', 'clav', 'uarm']) | ((b == 'larm') & (t < .8)) | ((b == 'hips') & (c[:, 1] > w-.6))) & ~op(c), .15, 3, .12, .07)
+    B.piece('coat', 'coat', lambda c, b, t: (isin(b, ['spine', 'chest', 'clav', 'uarm']) | ((b == 'larm') & (t < .8)) | ((b == 'hips') & (c[:, 1] > w-.6))) & ~op(c), .15, 2, .24, .07, drape=(1., .30), sleeve=.10)
     for sg in (-1, 1):   # lapels
         V, F = [], []; n_ = 12
         for i in range(n_+1):
@@ -108,7 +112,7 @@ def ilse(B, np_, ss, nz):
             for j in range(3): a, b, c, d = i*4+j, i*4+j+1, (i+1)*4+j+1, (i+1)*4+j; F += [[a, c, b], [a, d, c]] if sg < 0 else [[a, b, c], [a, c, d]]
         V = np.array(V); tr = np.array([min(j, 3-j, i*2, (n_-i)*2)*.04 for i in range(n_+1) for j in range(4)]); M = T_.bc(); B.meshes.append(M.Mesh('lapel', 'coatlining', V, np.array(F), B.tw[B.torso[B.ttree.query(V)[1]]], V[:, :2], tr))
     for a0, a1, nm in ((.46, np.pi-.05, 'tailL'), (-np.pi+.05, -.46, 'tailR')): B.skirt(nm, 'coat', w+.15, J['lleg.L'][1]-1.9, a0, a1, .08, 5, 4, 20, 40, 0, 'hips', .24, .13, lambda th: -1.0*np.exp(-((np.abs(th)-2.7)/.7)**2)+.75*np.exp(-((np.abs(th)-.5)/.5)**2))
-    collar(B, 'coat', 1.05, .66, .36); cuff(B, 'coatlining', .50, .82, .25, .15); gloves(B)
+    collar(B, 'coat', 1.05, .66, .36); cuff(B, 'coatlining', .50, .82, .30, .13); gloves(B)
     for s, sg in (('L', 1), ('R', -1)):
         a, b = J[f'larm.{s}'], J[f'hand.{s}']; 
     # belts and the tools of a surveyor
@@ -116,28 +120,28 @@ def ilse(B, np_, ss, nz):
     B.lathe('belt2', 'belt', [(y0, w-.35, 1, a, 0) for y0, a in ((lambda t: w-.14+.40*np.sin(t), .27), (lambda t: w-.16+.40*np.sin(t), .33), (lambda t: w-.38+.40*np.sin(t), .33), (lambda t: w-.40+.40*np.sin(t), .27))], n=48)
     pouch(B, w-.62, -1.25, s=(.62, .66, .36)); pouch(B, w-.55, -1.85, s=(.48, .58, .30)); studs(B, w-.56, [-1.25, -1.85], .56, .05)
     # brass sextant on a short chain at the right hip
-    p, n = surf(B, w-.35, -.72, .40); ids = cord(B, 'sexcord', 'gold', 'hips', p, .42, .018, 2); c = p-[0, .72, 0]; g = [torus(.30, .028, 20, 6, c, (0, 0, 1)), torus(.19, .016, 16, 5, c, (0, 0, 1)), tube([c+[-.29, 0, 0], c+[.29, 0, 0]], .018, 5), tube([c, c+[.17, -.33, 0]], .022, 5), revolve([(0, .05), (.055, .03), (.055, -.03), (0, -.05)], 12, c, (0, 0, 1))]; V, F = join(*g); hang(B, 'sextant', [('gold', face(V-c, n)+c, F)], ids)
+    p, n = surf(B, w-.35, -.72, .72); ids = cord(B, 'sexcord', 'gold', 'hips', p, .42, .018, 2); c = p-[0, .72, 0]; g = [torus(.30, .028, 20, 6, c, (0, 0, 1)), torus(.19, .016, 16, 5, c, (0, 0, 1)), tube([c+[-.29, 0, 0], c+[.29, 0, 0]], .018, 5), tube([c, c+[.17, -.33, 0]], .022, 5), revolve([(0, .05), (.055, .03), (.055, -.03), (0, -.05)], 12, c, (0, 0, 1))]; V, F = join(*g); hang(B, 'sextant', [('gold', face(V-c, n)+c, F)], ids)
     # map case slung across the small of the back
     p, _ = surf(B, w+.35, np.pi, .62); g0 = revolve([(0, 1.32), (.25, 1.32), (.27, 1.28), (.27, .98), (.24, .97), (.24, -.97), (.27, -.98), (.27, -1.28), (.25, -1.32), (0, -1.32)], 18, p, (1, .22, 0)); B.rigid('mapcase', 'leather', *g0, 'spine')
     ax = np.array([1, .22, 0])/np.hypot(1, .22)
     for k in (-1.28, -.98, .98, 1.28): B.rigid('maprim', 'gold', *torus(.268, .022, 20, 6, p+ax*k, ax), 'spine')
     for k in (-.5, .5): B.rigid('mapstrap', 'belt', *revolve([(.24, .09), (.275, .08), (.275, -.08), (.24, -.09)], 18, p+ax*k, ax), 'spine')
     # shoulder: engraved brass plates over a short half-cape
-    s = J['uarm.L']; B.dome('pauldron', 'brass', s+[.12, .18, 0], [.62, .78, .02], .98, .74, 'uarm.L', 3); limb_ring(B, 'uarm.L', .52, .16, .26, 'belt', bk=1.2)
+    s = J['uarm.L']; B.dome('pauldron', 'brass', s+[.12, .18, 0], [.66, .74, .02], .92, .64, 'uarm.L', 3); limb_ring(B, 'uarm.L', .52, .16, .26, 'belt', bk=1.2)
     halfcape(B, 'capelet', 'cape', 1, .2, J['spine'][1]-.6)
     B.lathe('strap', 'belt', [(lambda t: J['chest'][1]+.43-1.55*np.sin(t), J['chest'][1]+.3, 1, .25, 0), (lambda t: J['chest'][1]+.41-1.55*np.sin(t), J['chest'][1]+.3, 1, .31, 0), (lambda t: J['chest'][1]+.15-1.55*np.sin(t), J['chest'][1]+.3, 1, .31, 0), (lambda t: J['chest'][1]+.13-1.55*np.sin(t), J['chest'][1]+.3, 1, .25, 0)], n=48)
     # the pendant her brother left
     p, n = surf(B, nk-.9, .16, .20); 
 def halfcape(B, name, mat, side, x0, y1, chains=4, segs=3):
     """short cape over one shoulder, hanging down the back and arm"""
-    J = B.J; ys = J['uarm.L'][1]+.42; M = T_.bc(); rows, n = 16, 22; a0, a1 = (.35, 3.0) if side > 0 else (-3.0, -.35); th = np.linspace(a0, a1, n+1); c = np.array([side*.35, 0, J['uarm.L'][2]]); V = np.zeros((rows+1, n+1, 3))
+    J = B.J; ys = J['uarm.L'][1]+.42; M = T_.bc(); rows, n = 16, 22; a0, a1 = (.95, 3.05) if side > 0 else (-3.05, -.95); th = np.linspace(a0, a1, n+1); c = np.array([side*.35, 0, J['uarm.L'][2]]); V = np.zeros((rows+1, n+1, 3))
     for j in range(rows+1):
-        v = j/rows; r = np.interp(v, [0, .12, .26, .5, 1], [.42, .95, 1.36, 1.55, 1.80])+.05*np.sin(th*8+1)*ss_(.15, 1, v)*(1+v); y = ys+.30-np.interp(v, [0, .12, .26, 1], [0, .12, .55, ys+.30-y1]); V[j] = np.stack([c[0]+np.sin(th)*r*1.06, np.full(n+1, y)+.25*np.cos(th-1.7)*v, c[2]+np.cos(th)*r*.92-.06], 1)
+        v = j/rows; r = np.interp(v, [0, .12, .26, .5, 1], [.42, .98, 1.42, 1.66, 1.95])+.05*np.sin(th*8+1)*ss_(.15, 1, v)*(1+v); y = ys+.30-np.interp(v, [0, .12, .26, 1], [0, .12, .55, ys+.30-y1]); V[j] = np.stack([c[0]+np.sin(th)*r*1.06, np.full(n+1, y)+.25*np.cos(th-1.7)*v, c[2]+np.cos(th)*r*.92-.06], 1)
     P = V.reshape(-1, 3); ids = np.zeros((chains, segs), int); W = np.zeros((len(P), M.NB+len(B.extra)+chains*segs+4))
     for k in range(chains):
         col = int(round(k/(chains-1)*n)); par = 'chest' if side*np.sin(th[col]) < .9 or True else 'clav.L'; nm = []
         for g in range(segs): q = f'{name}_{k}_{g}'; ids[k, g] = B.bone(q, par, V[int(round(rows*(.28+.72*g/segs))), col]); par = q; nm.append(q)
-        B.chains.append({'bones': nm, 'tip': (V[rows, col]*.1).tolist(), 'kind': 'cape'})
+        B.chains.append({'bones': nm, 'tip': (V[rows, col]*.1).tolist(), 'kind': 'mantle'})
     top = B.tw[B.tree.query(P)[1]]; cl = np.zeros(M.NB); cl[M.BI['clav.L' if side > 0 else 'clav.R']] = .5; cl[M.BI['chest']] = .5
     for j in range(rows+1):
         v = j/rows; g = np.clip((v-.28)/.72*segs, 0, segs-1e-3); gi = int(g); m = ss_(0, .6, g-gi); bl = ss_(.18, .36, v)
@@ -150,7 +154,7 @@ def halfcape(B, name, mat, side, x0, y1, chains=4, segs=3):
     uv = np.stack([np.tile(np.linspace(0, 3, n+1), rows+1), np.repeat(np.linspace(0, 2.4, rows+1), n+1)], 1); e = np.minimum(np.repeat(np.minimum(np.arange(rows, -1, -1), np.arange(rows+1)+1), n+1)*.022, np.minimum(np.tile(np.arange(n+1), rows+1), np.tile(n-np.arange(n+1), rows+1))*.018); B.meshes.append(M.Mesh(name, mat, P, F, W, uv, e))
 ss_ = T_.ss
 def teo(B, np_, ss, nz):
-    J = B.J; w = J['spine'][1]; nk = J['neck'][1]; trousers(B, ss, off=.12, folds=.16); boots2(B, ss, .55, off=.13)
+    J = B.J; w = J['spine'][1]; nk = J['neck'][1]; trousers(B, ss, off=.12, folds=.24); boots2(B, ss, .55, off=.10)
     q = quilt(.40, .10); B.piece('gambeson', 'tunic', lambda c, b, t: isin(b, TORSO+['clav', 'uarm']) | ((b == 'larm') & (t < .6)) | ((b == 'neck') & (c[:, 1] < nk+.3)), .13, 1, .07, .07, q)
     B.piece('mail', 'mail', lambda c, b, t: (isin(b, ['chest', 'clav']) & (c[:, 1] > nk-1.0)) | ((b == 'uarm') & (t < .42)), .23, 2, .03, .05)
     B.skirt('mailskirt', 'mail', w+.1, J['hips'][1]-1.75, -np.pi, np.pi, .05, 8, 2, 12, 64, 0, 'hips', .24, .06)
@@ -161,16 +165,16 @@ def teo(B, np_, ss, nz):
     p, n = surf(B, J['chest'][1]+.95, 0, .50); g = [torus(.36, .045, 28, 8, (0, 0, 0), (0, 0, 1)), torus(.22, .02, 22, 6, (0, 0, .01), (0, 0, 1))]+[tube([[0, 0, .02], [.40*np.sin(a), .40*np.cos(a), .02]], [.05, .008], 6) for a in np.arange(8)*np.pi/4]; V, F = join(*g); B.rigid('emblem', 'gold', V+p, F, 'chest')
     B.skirt('surcoat_f', 'surcoat', w+.05, J['lleg.L'][1]-.9, -.42, .42, .05, 3, 3, 16, 18, .35, 'hips', .46, .05); B.skirt('surcoat_b', 'surcoat', w+.05, J['lleg.L'][1]-.9, np.pi-.75, np.pi+.75, .05, 4, 3, 16, 24, .35, 'hips', .42, .06)
     # hinged thigh plates
-    for sg, nm in ((1, 'tasL'), (-1, 'tasR')): B.skirt(nm, 'iron', w-.05, J['hips'][1]-2.1, min(sg*.55, sg*1.75), max(sg*.55, sg*1.75), .05, 2, 2, 10, 14, 0, 'hips', .48, 0)
+    for sg, nm in ((1, 'tasL'), (-1, 'tasR')): B.skirt(nm, 'iron', w-.05, J['hips'][1]-2.1, min(sg*.55, sg*1.75), max(sg*.55, sg*1.75), .05, 2, 2, 10, 14, 0, 'hips', .48, 0, None, 'mailskirt', .13)
     belt(B, w+.10, h=.5, add=.42); buckle2(B, w+.10, 0, .58, .74, .62); studs(B, w+.10, [a for a in np.linspace(-2.8, 2.8, 17) if abs(a) > .45], .50, .05, 'brass')
     B.lathe('baldric', 'belt', [(lambda t, e=e: J['chest'][1]+.2+e+1.45*np.sin(t), J['chest'][1]+.2, 1, a, 0) for e, a in ((.20, .40), (.18, .47), (-.18, .47), (-.20, .40))], n=52); buckle2(B, J['chest'][1]+.62, .30, .56, .48, .46, bone='chest')
     # the keys of a gate that is gone
-    p, n = surf(B, w-.15, .95, .58); ids = cord(B, 'keycord', 'belt', 'hips', p, .34, .03, 2); c = p-[0, .52, 0]; g = [torus(.20, .025, 20, 6, c, (0, 0, 1))]
+    p, n = surf(B, w-.15, .95, .86); ids = cord(B, 'keycord', 'belt', 'hips', p, .34, .03, 2); c = p-[0, .52, 0]; g = [torus(.20, .025, 20, 6, c, (0, 0, 1))]
     for k, (a, L) in enumerate(((-.42, .92), (0, 1.15), (.40, .78))):
         d = np.array([np.sin(a), -np.cos(a), .06*(k-1)]); b = c+d*.20; e = b+d*L; sd = np.array([np.cos(a), np.sin(a), 0]); g += [torus(.09, .025, 14, 6, b+d*.09, (0, 0, 1)), tube([b+d*.18, e], .030, 6), tube([e-d*.06, e-d*.06+sd*.19], .030, 5), tube([e-d*.20, e-d*.20+sd*.14], .030, 5)]
     V, F = join(*g); hang(B, 'keys', [('iron', face(V-c, n)+c, F)], ids)
     # asymmetrical shoulders: the gate side carries a slab
-    s = J['uarm.L']; B.dome('pauldronL', 'iron', s+[.12, .26, 0], [.66, .75, 0], 1.55, 1.18, 'uarm.L', 4); s = J['uarm.R']; B.dome('pauldronR', 'iron', s+[-.1, .16, 0], [-.7, .72, 0], 1.12, .85, 'uarm.R', 3)
+    s = J['uarm.L']; B.dome('pauldronL', 'iron', s+[.12, .26, 0], [.66, .75, 0], 1.20, .88, 'uarm.L', 4); s = J['uarm.R']; B.dome('pauldronR', 'iron', s+[-.1, .16, 0], [-.7, .72, 0], 1.04, .76, 'uarm.R', 3)
     c = J['uarm.L']+[.42, .95, 0]; V, F = [], []
     for i in range(13):   # haute-piece: an upright plate that guards the neck
         t = i/12; a = -1.35+2.7*t; b = J['clav.L']+[1.15+.35*np.cos(a), .72, np.sin(a)*1.0]; H = .75*np.sin(np.pi*(t*.9+.05))**.7+.04
@@ -180,22 +184,34 @@ def teo(B, np_, ss, nz):
     B.rigid('haute', 'iron', np.array(V), np.array(F), 'clav.L', np.tile([.05, .03, 0.], 13))
     cuff(B, 'iron', .12, .90, .22, .12, 'bracer'); gloves(B, off=.05, to=.85)
     for s, sg in (('L', 1), ('R', -1)): limb_ring(B, f'larm.{s}', .30, .13, .34, 'belt'); limb_ring(B, f'larm.{s}', .66, .13, .31, 'belt'); B.dome('elbow', 'iron', J[f'larm.{s}']+[0, 0, -.28], [0, 0, -1], .52, .34, f'larm.{s}', 1, fwd=(0, 1, 0)); limb_ring(B, f'uleg.{s}', .50, .2, .22, 'belt', bk=.9*sg)
-    B.piece('greave', 'iron', lambda c, b, t: (b == 'lleg') & (t > .14) & (t < .88), .28, 3, 0, .08, lambda V, d, T: .10*(1-ss(.1, .4, T))+.09*np.exp(-((V[:, 0]-np.sign(V[:, 0])*np.abs(J['lleg.L'][0]))/.16)**2)*(V[:, 2] > 0))
-    for k, sg in (('L', 1), ('R', -1)): B.dome('knee', 'iron', J[f'lleg.{k}']+[0, .1, .42], [0, .1, 1], .66, .46, f'lleg.{k}', 2, fwd=(0, 1, 0)); limb_ring(B, f'lleg.{k}', .80, .15, .42, 'belt')
-    B.cape('cape', 'cape', J['foot.L'][1]+2.2, 1.62, 7, 5, 24, 36, 0, .42, 1.0); collar(B, 'iron', .55, 1.0, .25, -.05, .34, 'gorget'); fur(B, ((nk+.10, .28), (nk-.62, .46)), L=.62, w=.10, n=900, a0=.95, a1=2*np.pi-.95)
+    B.piece('greave', 'iron', lambda c, b, t: (b == 'lleg') & (t > .14) & (t < .88), .15, 2, 0, .06, lambda V, d, T: .10*(1-ss(.05, .3, T))+.07*ss(.75, .95, T)+.09*np.exp(-((V[:, 0]-np.sign(V[:, 0])*np.abs(J['lleg.L'][0]))/.16)**2)*(V[:, 2] > 0))
+    for k, sg in (('L', 1), ('R', -1)): B.dome('knee', 'iron', J[f'lleg.{k}']+[0, .1, .42], [0, .1, 1], .66, .46, f'lleg.{k}', 2, fwd=(0, 1, 0)); limb_ring(B, f'lleg.{k}', .72, .15, .24, 'belt', bk=1.3*sg); sabaton(B, ss, k)
+    B.cape('cape', 'cape', J['foot.L'][1]+2.2, 1.62, 7, 5, 24, 36, 0, .42, .7, .9, .42); collar(B, 'iron', .55, 1.0, .25, -.05, .34, 'gorget'); fur(B, ((nk+.10, .28), (nk-.62, .46)), L=.62, w=.10, n=900, a0=.95, a1=2*np.pi-.95)
     for sg in (-1, 1): p, n = surf(B, nk-.55, sg*.80, .62); V, F = join(torus(.17, .035, 18, 6, (0, 0, 0), (0, 0, 1)), revolve([(0, .07), (.10, .05), (.13, 0)], 14, ax=(0, 0, 1))); B.rigid('cloakpin', 'gold', face(V, n)+p, F, 'chest')
+def sabaton(B, ss, s, mat='iron', n=5):
+    """articulated plates over the instep"""
+    J = B.J; f = B.tv[isin(B.dom, [B_I(f'foot.{s}'), B_I(f'toes.{s}')])]; a, b = J[f'foot.{s}'][2]+.45, J[f'toes.{s}'][2]+.42
+    for k in range(n):
+        z0 = a+(b-a)*k/n; z1 = z0+(b-a)/n*1.45; V = []; m = 14; tr = []
+        for j in range(4):
+            z = z0+(z1-z0)*j/3; q = f[np.abs(f[:, 2]-z) < .22]; cx = (q[:, 0].min()+q[:, 0].max())/2; w = (q[:, 0].max()-q[:, 0].min())/2+.17; h = q[:, 1].max()+.17+.045*(j/3)+.03*(n-k)/n
+            for i in range(m+1): t = (i/m-.5)*np.pi*1.08; V.append([cx+np.sin(t)*w, .16+max(np.cos(t), 0)**.72*(h-.16)*(1+.05*np.exp(-(t/.25)**2)), z]); tr.append(min(3-j, 3)*.035 if j else .05)
+        F = [];
+        for j in range(3):
+            for i in range(m): p = j*(m+1)+i; F += [[p, p+m+1, p+m+2], [p, p+m+2, p+1]]
+        V = np.array(V); F = np.array(F)[:, ::-1]; flex(B, f'sab{k}', mat, V, F, s); B.meshes[-1].trim = np.array(tr)*.5
 def oriel(B, np_, ss, nz):
     J = B.J; w = J['spine'][1]; nk = J['neck'][1]; trousers(B, ss, 'underrobe', .06, .04); boots2(B, ss, .72, off=.06, welt=.10)
-    B.piece('robe', 'robe', lambda c, b, t: isin(b, TORSO+['clav', 'uarm']) | ((b == 'larm') & (t < .3)) | ((b == 'neck') & (c[:, 1] < nk+.55)), .11, 3, .13)
+    B.piece('robe', 'robe', lambda c, b, t: isin(b, TORSO+['clav', 'uarm']) | ((b == 'larm') & (t < .3)) | ((b == 'neck') & (c[:, 1] < nk+.55)), .11, 2, .16, drape=(1., .25))
     B.piece('undersleeve', 'underrobe', lambda c, b, t: (b == 'larm') & (t < .97) & (t > .1), .08, 2, .07)
     B.skirt('robe_skirt', 'robe', w+.35, .62, -np.pi, np.pi, .09, 14, 4, 26, 126, 0, 'hips', .18, .05)
     # open over-mantle that trails behind, and bell sleeves that fall past the hand
-    B.skirt('overrobe', 'over', w+.65, .38, .55, 2*np.pi-.55, .16, 11, 4, 24, 90, 0, 'hips', .56, .07, lambda th: .9*np.exp(-((np.abs(th-np.pi)-2.5)/.5)**2), 'robe_skirt')
+    B.skirt('overrobe', 'over', w+.65, .38, .55, 2*np.pi-.55, .16, 11, 4, 24, 90, 0, 'hips', .32, .07, lambda th: .9*np.exp(-((np.abs(th-np.pi)-2.5)/.5)**2), 'robe_skirt')
     def op(c): return (c[:, 2] > 0) & (np.abs(c[:, 0]) < .42+.25*ss(w+1, nk, c[:, 1]))
-    B.piece('overtop', 'over', lambda c, b, t: (isin(b, ['spine', 'chest', 'clav']) | ((b == 'uarm') & (t < .92))) & ~op(c) & (c[:, 1] > w+.3), .20, 3, .13, .06)
+    B.piece('overtop', 'over', lambda c, b, t: (isin(b, ['spine', 'chest', 'clav']) | (b == 'uarm') | ((b == 'larm') & (t < .30))) & ~op(c) & (c[:, 1] > w+.3), .20, 2, .22, .06, drape=(1., .35), sleeve=.10)
     for s, sg in (('L', 1), ('R', -1)): bell_sleeve(B, s, 'over')
-    B.skirt('stole', 'stole', w+.55, 1.5, -.30, .30, .10, 3, 4, 20, 14, 0, 'hips', .62, .01, None, 'robe_skirt')
-    B.piece('mantle', 'stole', lambda c, b, t: (isin(b, ['chest', 'clav']) | ((b == 'uarm') & (t < .20))) & (c[:, 1] > J['chest'][1]+1.05+.35*np.abs(np.clip(c[:, 0], -1.4, 1.4))*(c[:, 2] > 0)), .30, 4, .03, .08)
+    B.skirt('stole', 'stole', w+.55, 1.5, -.30, .30, .10, 3, 4, 20, 14, 0, 'hips', .40, .01, None, 'robe_skirt')
+    B.piece('mantle', 'stole', lambda c, b, t: (isin(b, ['chest', 'clav']) | ((b == 'uarm') & (t < .20))) & (c[:, 1] > J['chest'][1]+1.05+.35*np.abs(np.clip(c[:, 0], -1.4, 1.4))*(c[:, 2] > 0)), .24, 4, .03, .08)
     collar(B, 'stole', 1.35, .72, .55, 0, .20); collar(B, 'lace', .62, .62, .16, .02, .12, 'ruff'); gloves(B, 'lace', .8, .02)
     belt(B, w+.42, 'stole', .55, .24, 'sash'); belt(B, w+.42, 'gold', .10, .31); buckle2(B, w+.42, 0, .44, .5, .5)
     # breast chain with a tuning fork: her instrument, her pendant
@@ -254,7 +270,7 @@ def plates(B, ss, mat='plate', big=1.):
     B.piece('cuisse', mat, lambda c, b, t: (b == 'uleg') & (t > .3) & (t < .88), .24*big, 3, 0, .08); B.piece('greave', mat, lambda c, b, t: (b == 'lleg') & (t > .14) & (t < .9), .28*big, 3, 0, .08, lambda V, d, T: .12*(1-ss(.1, .4, T)))
     cuff(B, mat, .15, .93, .27*big, .14, 'bracer'); B.piece('rerebrace', mat, lambda c, b, t: (b == 'uarm') & (t > .35) & (t < .9), .22*big, 3, 0, .07)
     for k, sg in (('L', 1), ('R', -1)):
-        B.dome('knee', mat, J[f'lleg.{k}']+[0, .1, .45*big], [0, .1, 1], .68*big, .5, f'lleg.{k}', 1, fwd=(0, 1, 0)); B.dome('pauldron', mat, J[f'uarm.{k}']+[sg*.12, .22, 0], [sg*.7, .72, 0], 1.45*big, 1.15*big, f'uarm.{k}', 3); B.dome('elbow', mat, J[f'larm.{k}']+[0, 0, -.3], [0, 0, -1], .5*big, .35, f'larm.{k}', 1, fwd=(0, 1, 0))
+        B.dome('knee', mat, J[f'lleg.{k}']+[0, .1, .45*big], [0, .1, 1], .68*big, .5, f'lleg.{k}', 1, fwd=(0, 1, 0)); B.dome('pauldron', mat, J[f'uarm.{k}']+[sg*.12, .22, 0], [sg*.7, .72, 0], 1.24*big, .96*big, f'uarm.{k}', 3); B.dome('elbow', mat, J[f'larm.{k}']+[0, 0, -.3], [0, 0, -1], .5*big, .35, f'larm.{k}', 1, fwd=(0, 1, 0))
 def helm(B, mat='plate', crest=True):
     e = B.J['headtop'][1]; c = np.array([0, e-1.05, .28]); V = []; F = []; n, m = 36, 18
     for j in range(m+1):
@@ -287,23 +303,23 @@ FACE_F = {'mouth/mouth-scale-horiz-decr': .25}
 G = lambda **k: k
 gold = G(kind='metal', color='#d8a955', rough=.32, metal=1.)
 CAST = {
- 'ilse': G(sex='female', age=.10, race={'caucasian': .55, 'asian': .3, 'african': .15}, muscle=.58, weight=.42, height=.18, ideal=.9,
-   shape={'cheek/~-cheek-bones-incr': .55, 'cheek/~-cheek-volume-decr': .3, 'nose/nose-hump-incr': .28, 'nose/nose-scale-horiz-decr': .25, 'eyes/~-eye-scale-incr': .62, 'eyes/~-eye-corner2-up': .35, 'mouth/mouth-lowerlip-volume-incr': .4, 'mouth/mouth-upperlip-volume-incr': .35, 'nose/nose-scale-vert-decr': .25, 'nose/nose-point-width-decr': .4, 'chin/chin-jaw-drop-decr': .15, 'chin/chin-width-decr': .35, 'head/head-oval': .4, 'neck/neck-scale-horiz-decr': .25},
+ 'ilse': G(sex='female', age=.10, race={'caucasian': .55, 'asian': .3, 'african': .15}, muscle=.58, weight=.42, height=.18, ideal=1., head=.945,
+   shape={'measure/measure-upperleg-height-incr': .45, 'measure/measure-lowerleg-height-incr': .45, 'measure/measure-shoulder-dist-incr': .35, 'measure/measure-waist-circ-decr': .25, 'cheek/~-cheek-bones-incr': .55, 'cheek/~-cheek-volume-decr': .3, 'nose/nose-hump-incr': .28, 'nose/nose-scale-horiz-decr': .25, 'eyes/~-eye-scale-incr': .62, 'eyes/~-eye-corner2-up': .35, 'mouth/mouth-lowerlip-volume-incr': .4, 'mouth/mouth-upperlip-volume-incr': .35, 'nose/nose-scale-vert-decr': .25, 'nose/nose-point-width-decr': .4, 'chin/chin-jaw-drop-decr': .15, 'chin/chin-width-decr': .35, 'head/head-oval': .4, 'neck/neck-scale-horiz-decr': .25},
    skin=G(base='#d9a585', red='#c05b4c', dark='#7d4a3c', lip='#a94a48', lipk=.62, blush=.42, bags=.22, liner=1.0, freckles=.35, scars=[[-.62, -.30, -.36, -.62]]), hairc='#3a1d17', browc='#2c1712', brow=1.0,
-   hair='tied', hairstyle=G(count=900, len=2, w=.052, tie_y=.12, tie_z=.05, tail=4.4, tailn=230, tailr=.30, wave=.10, wisps=0, vol=.12, part=.28, locks=300, lockl=1.8, lockside=.45, lockv=.10, lw=.046), scalp=1.,
+   hair='tied', hairstyle=G(count=1250, len=2, w=.040, tie_y=.12, tie_z=.05, tail=4.4, tailn=230, tailr=.30, wave=.10, wisps=0, vol=.12, part=.28, locks=54, lockl=1.7, lockside=.45, lockv=.06, lw=.030), scalp=1.,
    skin_keep=keep_head_hands(True, False), outfit=ilse, mats=G(
-    coat=G(kind='cloth', color='#1c2f45', trim='#c9974a', rough=.82, pattern='brocade', trimw=.016), coatlining=G(kind='cloth', color='#7a2632', trim='#c9974a', rough=.6, layer='satin', k=9, trimw=.010), cape=G(kind='cloth', color='#6a1f2b', trim='#c9974a', rough=.82, layer='twill', k=9, trimw=.016), cravat=G(kind='cloth', color='#efe6d3', trim='#d8c9a4', rough=.8, layer='linen', k=14, trimw=.004), bootcuff=G(kind='leather', color='#7a4a2c', trim='#c9974a', rough=.6, trimw=.012), blouse=G(kind='cloth', color='#e6dac2', rough=.9, layer='linen', k=13),
+    coat=G(kind='cloth', color='#1c2f45', trim='#c9974a', rough=.82, pattern='brocade', trimw=.016), coatlining=G(kind='cloth', color='#7a2632', trim='#c9974a', rough=.6, layer='satin', k=9, trimw=.010), cape=G(kind='cloth', color='#6a1f2b', trim='#c9974a', rough=.82, layer='twill', k=9, trimw=.016), cravat=G(kind='cloth', color='#efe6d3', trim='#d8c9a4', rough=.8, layer='linen', k=14), bootcuff=G(kind='leather', color='#7a4a2c', trim='#c9974a', rough=.6, trimw=.012), blouse=G(kind='cloth', color='#e6dac2', rough=.9, layer='linen', k=13),
     corset=G(kind='leather', color='#5a2f21', trim='#c9974a', rough=.55, trimw=.007), trousers=G(kind='cloth', color='#37343b', rough=.92, layer='twill', k=10), boots=G(kind='leather', color='#4a2a1c', trim='#8d6a3a', rough=.5, trimw=.01), sole=G(kind='leather', color='#1d1411', rough=.8), belt=G(kind='leather', color='#6b3a22', rough=.5), leather=G(kind='leather', color='#5e3420', trim='#c9974a', rough=.55, trimw=.01), gloves=G(kind='leather', color='#3b2219', rough=.55), brass=G(kind='metal', color='#b98a45', trim='#f0d08a', rough=.34, metal=1., trimw=.008, engrave=1.), gold=gold)),
- 'teo': G(sex='male', age=.42, race={'african': 1.}, muscle=.88, weight=.62, height=0.16, ideal=.7,
-   shape={'chin/chin-width-incr': .4, 'chin/chin-prominent-incr': .3, 'eyebrows/eyebrows-trans-forward': .4, 'cheek/~-cheek-bones-incr': .3, 'nose/nose-hump-incr': .35, 'head/head-rectangular': .35, 'neck/neck-scale-horiz-incr': .5, 'eyes/~-eye-bag-incr': .3},
+ 'teo': G(sex='male', age=.42, race={'african': 1.}, muscle=.88, weight=.62, height=0.20, ideal=.9, head=.93,
+   shape={'measure/measure-upperleg-height-incr': .5, 'measure/measure-lowerleg-height-incr': .5, 'torso/torso-vshape-incr': .5, 'measure/measure-shoulder-dist-incr': .4, 'chin/chin-width-incr': .4, 'chin/chin-prominent-incr': .3, 'eyebrows/eyebrows-trans-forward': .4, 'cheek/~-cheek-bones-incr': .3, 'nose/nose-hump-incr': .35, 'head/head-rectangular': .35, 'neck/neck-scale-horiz-incr': .5, 'eyes/~-eye-bag-incr': .3},
    skin=G(base='#6d4431', red='#7b3527', dark='#36201a', lip='#7a4138', lipk=.4, blush=.2, bags=.5, liner=.25, age=1., stubble=.7, scars=[[.18, .62, .52, -.12, '#a5715a']]), hairc='#2a2523', browc='#17110f', brow=1.35,
    hair='crop', hairstyle=G(count=1, len=.16, w=.04, seg=3, curl=.03, vol=.03, lift=.4, locs=84, locl=2.5, beads=.22, beard=1500, beardl=.085), scalp=1.,
    skin_keep=keep_head_hands(True, False), outfit=teo, mats=G(
-    tunic=G(kind='cloth', color='#6a4f38', rough=.95, layer='linen', k=9), trousers=G(kind='cloth', color='#3a302b', rough=.95, layer='twill', k=9), mail=G(kind='metal', color='#8d8880', rough=.45, metal=1., pattern='mail'), fur=G(kind='hair', color='#6b5a48'), brass=G(kind='metal', color='#b98a45', rough=.38, metal=1.), boots=G(kind='leather', color='#33231b', trim='#6b665e', rough=.6, trimw=.012), sole=G(kind='leather', color='#161110', rough=.8), iron=G(kind='metal', color='#8b8783', trim='#b98a45', rough=.40, metal=1., trimw=.011, wear=.8, engrave=.8), surcoat=G(kind='cloth', color='#7a3322', trim='#b98a45', rough=.88, layer='linen', k=9, trimw=.02), cape=G(kind='cloth', color='#6b2419', trim='#8f6a3a', rough=.95, layer='twill', k=7, trimw=.03, wear=.35, fuzz=.9), belt=G(kind='leather', color='#3f281c', rough=.6), gloves=G(kind='leather', color='#2a1c16', rough=.6), gold=gold)),
- 'oriel': G(sex='female', age=.80, race={'asian': .75, 'caucasian': .25}, muscle=.42, weight=.42, height=0.12, ideal=.8,
-   shape={'cheek/~-cheek-bones-incr': .55, 'cheek/~-cheek-volume-decr': .3, 'mouth/mouth-angles-up': .4, 'nose/nose-scale-horiz-decr': .15, 'eyes/~-eye-scale-incr': .5, 'neck/neck-scale-horiz-decr': .3, 'nose/nose-point-width-decr': .3, 'mouth/mouth-laugh-lines-in': .4},
+    tunic=G(kind='cloth', color='#6a4f38', rough=.95, layer='linen', k=9), trousers=G(kind='cloth', color='#3a302b', rough=.95, layer='twill', k=9), mail=G(kind='metal', color='#8d8880', rough=.45, metal=1., pattern='mail'), fur=G(kind='hair', color='#6b5a48'), brass=G(kind='metal', color='#b98a45', rough=.38, metal=1.), boots=G(kind='leather', color='#33231b', trim='#6b665e', rough=.6, trimw=.012), sole=G(kind='leather', color='#161110', rough=.8), iron=G(kind='metal', color='#8b8783', trim='#b98a45', rough=.40, metal=1., trimw=.007, wear=.8, engrave=.8), surcoat=G(kind='cloth', color='#7a3322', trim='#b98a45', rough=.88, layer='linen', k=9, trimw=.02), cape=G(kind='cloth', color='#6b2419', trim='#8f6a3a', rough=.95, layer='twill', k=7, trimw=.03, wear=.35, fuzz=.35), belt=G(kind='leather', color='#3f281c', rough=.6), gloves=G(kind='leather', color='#2a1c16', rough=.6), gold=gold)),
+ 'oriel': G(sex='female', age=.80, race={'asian': .75, 'caucasian': .25}, muscle=.42, weight=.42, height=0.14, ideal=.9, head=.95,
+   shape={'measure/measure-upperleg-height-incr': .3, 'measure/measure-lowerleg-height-incr': .3, 'measure/measure-shoulder-dist-incr': .2, 'cheek/~-cheek-bones-incr': .55, 'cheek/~-cheek-volume-decr': .3, 'mouth/mouth-angles-up': .4, 'nose/nose-scale-horiz-decr': .15, 'eyes/~-eye-scale-incr': .5, 'neck/neck-scale-horiz-decr': .3, 'nose/nose-point-width-decr': .3, 'mouth/mouth-laugh-lines-in': .4},
    skin=G(base='#dfb795', red='#bd6a58', dark='#8a5b4a', lip='#8f3b44', lipk=.8, blush=.3, bags=.42, liner=.55, age=1.), hairc='#dcd6cf', browc='#a9a29b', brow=.8,
-   hair='tied', hairstyle=G(count=900, len=2, w=.05, tie_y=.62, tie_z=.35, bun=.60, wisps=0, vol=.26, part=0., locks=70, lockl=2.0, lockv=.10, lw=.04), scalp=.8,
+   hair='tied', hairstyle=G(count=1250, len=2, w=.040, tie_y=.62, tie_z=.35, bun=.60, wisps=0, vol=.26, part=0., locks=70, lockl=2.0, lockv=.10, lw=.04), scalp=.8,
    skin_keep=keep_head_hands(True, True), outfit=oriel, mats=G(
     robe=G(kind='cloth', color='#d5c8b0', trim='#c49a52', rough=.8, layer='linen', k=11, trimw=.03), over=G(kind='cloth', color='#5b4673', trim='#d9b264', rough=.72, pattern='brocade', trimw=.020, motif=5.), underrobe=G(kind='cloth', color='#a99c86', rough=.9, layer='linen', k=11), stole=G(kind='cloth', color='#2e2140', trim='#e0b867', rough=.6, pattern='brocade', trimw=.018, motif=9.), ribbon=G(kind='cloth', color='#8e2f3c', trim='#e0b867', rough=.55, layer='satin', k=9, trimw=.008), veil=G(kind='cloth', color='#8d84a6', trim='#d9b264', rough=.7, layer='linen', k=16, trimw=.008, fuzz=1.2), lace=G(kind='cloth', color='#e9e0d2', rough=.8, layer='knit', k=9), boots=G(kind='leather', color='#3a2a30', rough=.55), sole=G(kind='leather', color='#1a1416', rough=.8), gold=gold)),
  'vane': G(sex='male', age=.35, race={'caucasian': 1.}, muscle=.5, weight=.34, height=0.06, ideal=.9,

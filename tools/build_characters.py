@@ -12,6 +12,7 @@ from scipy.spatial import cKDTree
 from PIL import Image, ImageFilter
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); sys.modules["build_characters"] = sys.modules[__name__]
 from cast import CAST
+import finish
 
 MH = os.environ.get('MH_DATA', '/home/user/makehumancommunity/makehuman/makehuman/data')
 KK = os.environ.get('KAYKIT', '/home/user/kaykit-game-assets/kaykit-character-pack-adventures-1.0/addons/kaykit_character_pack_adventures/Characters/gltf/Knight.glb')
@@ -168,6 +169,9 @@ class Builder:
     def __init__(s, cfg):
         s.c = cfg; s.V = BV + macro(cfg)
         gy = s.V[np.unique(BG['joint-ground'][:, :, 0])].mean(0)[1]; s.V = s.V - [0, gy, 0]
+        cfg.setdefault('head', .955)
+        if cfg.get('head'):   # heroic proportion: the head is scaled about the top of the neck
+            c0 = joints(s.V)['head']; hw = BW[:, [BI['head'], BI['eye.L'], BI['eye.R']]].sum(1)[:, None]; s.V = s.V+(s.V-c0)*(cfg['head']-1)*hw
         s.J = joints(s.V); s.W = BW; s.extra = []; s.meshes = []; s.chains = []
         q = BG['helper-tights'][:, :, 0]; u, inv = np.unique(q, return_inverse=True); q = inv.reshape(q.shape)
         tv, tq, tw = subdiv(s.V[u], q, s.W[u]); tv = lap(tv, tq, 3, .5)
@@ -186,7 +190,7 @@ class Builder:
                 m = dom == i; t[m] = ((P[m]-a)@d)/(d@d)
         return t
     # cloth piece cut from the body suit ------------------------------------------------
-    def piece(s, name, mat, sel, off=.1, smooth=2, folds=0., rim=.05, shape=None, thick=True):
+    def piece(s, name, mat, sel, off=.1, smooth=2, folds=0., rim=.05, shape=None, thick=True, drape=None, sleeve=0.):
         fc = s.tv[s.tq].mean(1); fw = s.tw[s.tq].mean(1); fd = fw.argmax(1); ft = s.along(fc, fd)
         bn = np.array([BN[i].split('.')[0] for i in fd])
         q = s.tq[sel(fc, bn, ft)]
@@ -205,7 +209,11 @@ class Builder:
                 V = nv
         o = np.full(len(V), float(off))
         if shape is not None: o = o + shape(V, d, T)
-        V = V + N*o[:, None]; V = lap(V, q, smooth, .5, border)
+        if sleeve:   # room in the arm: full above the elbow and at the forearm, gathered at the joints
+            o = o+sleeve*np.isin(d, ['uarm', 'larm'])*(np.where(d == 'uarm', np.sin(np.clip(T, 0, 1)*np.pi)**.7*ss(.05, .5, T), .35+.65*np.sin(np.clip(T*1.15, 0, 1)*np.pi)))
+        V = V + N*o[:, None]
+        if drape: import finish; V = V+finish.drape(s, V, W, *drape)
+        V = lap(V, q, smooth, .5, border)
         if folds:
             import tailor; V = V+normals(V, tris(q))*(folds*tailor.wrinkle(s, V, s.dom[u], T, q))[:, None]
         bd = cKDTree(V[border]).query(V)[0] if len(border) else np.full(len(V), 9.)
@@ -240,6 +248,8 @@ class Builder:
         for j in range(m-1):
             for i in range(n):
                 a, b, c_, d = j*(n+1)+i, j*(n+1)+i+1, (j+1)*(n+1)+i+1, (j+1)*(n+1)+i; F += [[a, d, c_], [a, c_, b]]
+        pr = np.stack([np.hypot(V[:, n//2, 0], V[:, n//2, 2]-c[1]), V[:, n//2, 1]], 1); q_ = np.roll(pr, -1, 0)
+        if (pr[:, 0]*q_[:, 1]-q_[:, 0]*pr[:, 1]).sum() > 0: F = [[f[0], f[2], f[1]] for f in F]   # the outside is always the front
         P = V.reshape(-1, 3); uv = np.stack([np.tile(np.linspace(0, uvs[0], n+1), m), np.repeat(np.linspace(0, uvs[1], m), n+1)], 1)
         I = s.torso if weights == 'torso' else np.arange(len(s.tv)); tr = s.ttree if weights == 'torso' else s.tree
         W = s.tw[I[tr.query(P)[1]]]
@@ -249,9 +259,9 @@ class Builder:
         N = normals(P, np.array(F))
         if closed:
             for j in range(m): a, b = j*(n+1), j*(n+1)+n; N[a] = N[b] = (N[a]+N[b])/np.linalg.norm(N[a]+N[b])
-        M = Mesh(name, mat, P, F, W, uv, trim, N); s.meshes.append(M); return M, V
+        M = Mesh(name, mat, P, F, W, uv, trim, N); M.ring = n+1; M.closed = closed; s.meshes.append(M); return M, V
     # simulated cloth: panel hanging from hips / shoulders, skinned to bone chains ------------
-    def skirt(s, name, mat, y0, y1, a0, a1, flare=.9, chains=8, segs=3, rows=16, n=56, ragged=0., parent='hips', top_add=.2, gather=.06, hem=None, share=None):
+    def skirt(s, name, mat, y0, y1, a0, a1, flare=.9, chains=8, segs=3, rows=16, n=56, ragged=0., parent='hips', top_add=.2, gather=.06, hem=None, share=None, over=.09):
         th = np.linspace(a0, a1, n+1); t, R, c = s.contour(y0)
         r0 = np.interp(th, np.concatenate([t, [np.pi]]), np.concatenate([R, R[:1]]))+top_add
         tt, R2, c2 = s.contour(s.J['hips'][1]); r2 = np.interp(th, np.concatenate([tt, [np.pi]]), np.concatenate([R2, R2[:1]]))+top_add+.05
@@ -261,22 +271,25 @@ class Builder:
             v = j/rows; y = y0+(yl-y0)*v
             k = ss(y0, hy, y) if False else np.clip((y0-y)/max(y0-hy, 1e-3), 0, 1); r = r0*(1-k)+np.maximum(r2, r0)*k
             below = np.clip((hy-y)/8., 0, 2); r = r+flare*below*3+gather*np.sin(th*chains*2.0+.6)*ss(0, .8, v)*(1+v*1.5)
+            if share is not None:   # cut over the first layer, never through it
+                b = s.skirts[share]; vb = np.clip((b[4]-y)/(b[4]-b[5]), 0, 1); tb = ((th-b[1]) % (2*np.pi+1e-6)); g = b[6]; fi = vb*(len(g)-1); i0 = np.minimum(fi.astype(int), len(g)-2); fj = np.clip(tb/b[2], 0, 1)*(g.shape[1]-1); j0 = np.minimum(fj.astype(int), g.shape[1]-2); fi, fj = fi-i0, fj-j0
+                r = np.maximum(r, (g[i0, j0]*(1-fi)+g[i0+1, j0]*fi)*(1-fj)+(g[i0, j0+1]*(1-fi)+g[i0+1, j0+1]*fi)*fj+over)
             V[j] = np.stack([np.sin(th)*r, y, c[1]+np.cos(th)*r], 1)
         P = V.reshape(-1, 3); W = np.zeros((len(P), NB+len(s.extra)+chains*segs+8))
         closed = abs(a1-a0-2*np.pi) < 1e-3
         ca = np.linspace(a0, a1, chains, endpoint=not closed); ids = np.zeros((chains, segs), int); base = NB+len(s.extra); xa = a0; xs = a1-a0; cl = closed
         if share is not None:  # a second layer cut over the first moves on the same bones, so it can never swim through it
-            ids, xa, xs, cl, sy0, sy1 = s.skirts[share]; chains, segs = ids.shape
+            ids, xa, xs, cl, sy0, sy1 = s.skirts[share][:6]; chains, segs = ids.shape
         for k, a in enumerate(ca if share is None else []):
             col = int(round((a-a0)/(a1-a0)*n)); par = parent; names = []
             for g in range(segs):
                 p = V[int(round(rows*(.12+.88*g/segs))), col]; nm = f'{name}_{k}_{g}'; ids[k, g] = s.bone(nm, par, p); par = nm; names.append(nm)
             s.chains.append({'bones': names, 'tip': (V[rows, col]*.1).tolist(), 'kind': 'skirt'})
-        if share is None: s.__dict__.setdefault('skirts', {})[name] = (ids, a0, a1-a0, closed, y0, y1); sy0, sy1 = y0, y1
+        if share is None: s.__dict__.setdefault('skirts', {})[name] = (ids, a0, a1-a0, closed, y0, y1, np.hypot(V[..., 0], V[..., 2]-c[1])); sy0, sy1 = y0, y1
         top = s.tw[s.torso[s.ttree.query(P)[1]]]
         for j in range(rows+1):
-            v = j/rows if share is None else float(np.clip((sy0-V[j, n//2, 1])/(sy0-sy1), 0, 1)); g = np.clip((v-.12)/.88*segs-.0, 0, segs-1e-3); gi = int(g); gf = g-gi; blend = ss(.02, .2, v)
             for i in range(n+1):
+                v = j/rows if share is None else float(np.clip((sy0-V[j, i, 1])/(sy0-sy1), 0, 1)); g = np.clip((v-.12)/.88*segs-.0, 0, segs-1e-3); gi = int(g); gf = g-gi; blend = ss(.02, .2, v)
                 q = j*(n+1)+i; x = ((th[i]-xa) % (2*np.pi+1e-6))/xs*(chains if cl else chains-1); k0 = int(x) % chains; k1 = (k0+1) % chains if cl else min(k0+1, chains-1); f = x-int(x)
                 W[q, :NB] = top[q]*(1-blend)
                 g1 = max(gi-1, 0); m = ss(0, .6, gf)
@@ -289,13 +302,13 @@ class Builder:
         uv = np.stack([np.tile(np.linspace(0, (a1-a0)*1.6, n+1), rows+1), np.repeat(np.linspace(0, 3, rows+1), n+1)], 1)
         e = np.repeat(np.arange(rows, -1, -1), n+1)*(y0-y1)/rows*.1; side = np.minimum(np.tile(np.arange(n+1), rows+1), np.tile(n-np.arange(n+1), rows+1))*.014 if not closed else 9
         s.meshes.append(Mesh(name, mat, P, F, W, uv, np.minimum(e, side)))
-    def cape(s, name, mat, y1, half=1.35, chains=5, segs=4, rows=18, n=24, x0=0., spread=.35, ragged=0., back=.35):
+    def cape(s, name, mat, y1, half=1.35, chains=5, segs=4, rows=18, n=24, x0=0., spread=.35, ragged=0., back=.35, clear=0.):
         ys = s.J['uarm.L'][1]+.35; t = np.linspace(-1, 1, n+1); V = np.zeros((rows+1, n+1, 3))
         bz = s.tv[s.torso][np.abs(s.tv[s.torso][:, 1]-(ys-1.)) < .4][:, 2].min()
         yl = y1+ragged*(noise3(np.stack([t*7, t*0, t*0], 1), 1, 2)-.4)*2
         for j in range(rows+1):
             v = j/rows; w = half*(1+spread*v); top = ys-.28*t**2-.05
-            V[j] = np.stack([x0+t*w, top+(yl-top)*v, bz-.18-back*np.sqrt(v)-.12*np.cos(t*9)*v+.62*t**2*(1-v)*(1)+.55*(1-ss(0, .12, v))], 1)
+            V[j] = np.stack([x0+t*w, top+(yl-top)*v, bz-.18-clear-back*np.sqrt(v)-.12*np.cos(t*9)*v+.62*t**2*(1-v)*(1)+.55*(1-ss(0, .12, v))], 1)
         P = V.reshape(-1, 3); W = np.zeros((len(P), NB+len(s.extra)+chains*segs+8)); ids = np.zeros((chains, segs), int)
         for k in range(chains):
             col = int(round(k/(chains-1)*n)); par = 'chest'; names = []
@@ -392,7 +405,7 @@ def paint_skin(B, vi, uv, F, size=1024):
     if sk.get('freckles'): col = mix(col, dark, ss(.74, .80, noise3(P, 44, 4))*fr*np.exp(-((dy+.32)/.3)**2)*sk['freckles'])
     if sk.get('stubble'): col = mix(col, rgb(c['hairc'])*.8, hd*ss(.25, -.35, dy+.62)*ss(-2.2, -1.7, dy)*ss(-.6, .4, Nn[..., 2]+.5)*(.6+.8*n3)*sk['stubble']*(1-ss(.3, .7, lp)))
     # brows: individually jittered strokes in front projection
-    hc = rgb(c['hairc'])*.75 if 'browc' not in c else rgb(c['browc']); bx = (ax-(abs(eye[0])-.23))/.52; arc = .285+.085*np.sin(np.clip(bx, 0, 1)*np.pi*.62)-.05*np.clip(bx, 0, 1)**3+c.get('brow_y', 0)
+    hc = rgb(c['hairc'])*.75 if 'browc' not in c else rgb(c['browc']); bx = (ax-(abs(eye[0])-.17))/.48; arc = .285+.085*np.sin(np.clip(bx, 0, 1)*np.pi*.62)-.05*np.clip(bx, 0, 1)**3+c.get('brow_y', 0)
     thick = .052*(1.05-.75*np.clip(bx, 0, 1))*c.get('brow', 1); st = noise3(np.stack([ax*30+dy*22, dy*12, P[..., 2]*0], -1), 1, 3)
     bm = ss(-.06, .08, bx)*ss(1.05, .85, bx)*np.clip(1.35-np.abs(dy-arc)/thick, 0, 1)*(.45+.75*st)*ss(eye[2]-.5, eye[2]-.2, P[..., 2]); col = mix(col, hc, bm*1.25)
     # scalp shadow
@@ -437,7 +450,7 @@ def grow_hair(B):
         n = len(pts); base = sum(map(len, P)); pts = np.array(pts); d = np.gradient(pts, axis=0); d /= np.linalg.norm(d, axis=1, keepdims=True)+1e-9
         o = pts-hc; o /= np.linalg.norm(o, axis=1, keepdims=True)+1e-9
         sd = np.cross(d, o); sd /= np.linalg.norm(sd, axis=1, keepdims=True)+1e-9; nn = np.cross(sd, d); ca, sa = np.cos(tw), np.sin(tw); sd2 = sd*ca+nn*sa
-        t = np.linspace(0, 1, n); ww = w*(ss(-.15, .2, t)*(1-ss(.55, 1.02, t)*.85))[:, None]
+        t = np.linspace(0, 1, n); ww = w*(ss(-.10, .25, t)*(1-ss(.55, 1.02, t)*.85))[:, None]
         P.append(np.stack([pts-sd2*ww, pts+nn*ww*.35, pts+sd2*ww], 1).reshape(-1, 3)); Ns.append(np.stack([nn-sd*.75, nn, nn+sd*.75], 1).reshape(-1, 3))
         u = rng.random()*4; UV.append(np.stack([np.tile([u, u+.5, u+1], n), np.repeat(t, 3)], 1)); CO.append(np.full(n*3, shade))
         W = np.zeros((n, NB+len(B.extra)))
@@ -456,9 +469,9 @@ def grow_hair(B):
         part = st.get('part', .25); side = 1 if p[0] > part else -1; layer = rng.random()*st.get('vol', .16)+.03; curl = st.get('curl', 0); ph = rng.random()*6.28
         if H == 'tied':
             if st.get('part_', 0) and p[2] > hc[2]+.2: p = p+nn*0
-            goal = tie; path = [p]; m = 9
+            goal = tie; path = [p-nn*.05]; m = 11
             for i in range(1, m+1):
-                t = i/m; q_ = p*(1-t)+goal*t; o = q_-hc; r0 = np.linalg.norm(p-hc)*(1-t)+np.linalg.norm(goal-hc)*t; q_ = hc+o/np.linalg.norm(o)*(r0+np.sin(t*np.pi)*(.12+layer)); q_ = push(q_, .05+layer*np.sin(t*np.pi)) if i < m else q_; path.append(q_+rng.normal(0, .012, 3))
+                t = i/m; q_ = p*(1-t)+goal*t; o = q_-hc; r0 = np.linalg.norm(p-hc)*(1-t)+np.linalg.norm(goal-hc)*t; q_ = hc+o/np.linalg.norm(o)*(r0+np.sin(t**1.25*np.pi)*(.05+layer)); q_ = push(q_, .03+layer*np.sin(t**1.25*np.pi)) if i < m else q_; path.append(q_+rng.normal(0, .005, 3))
             ribbon(path, st['w']*(.8+.5*rng.random()), .75+.5*rng.random()); continue
         for i in range(seg):
             t = i/seg; o = pts[-1]-hc; comb = np.array([side*.55*(1-t), -.35-t*.9, -.55 if p[2] > hc[2]-.2 else -.1]) if H != 'crop' else np.array([side*.1, .1, -.25])
@@ -601,6 +614,16 @@ CLIPS = ['Idle', 'Unarmed_Idle', '2H_Melee_Idle', 'Walking_A', 'Walking_B', 'Wal
   '1H_Melee_Attack_Chop', '1H_Melee_Attack_Slice_Diagonal', '1H_Melee_Attack_Slice_Horizontal', '1H_Melee_Attack_Stab', '2H_Melee_Attack_Chop', '2H_Melee_Attack_Slice', '2H_Melee_Attack_Spin', '2H_Melee_Attack_Spinning', '2H_Melee_Attack_Stab',
   'Block', 'Blocking', 'Block_Hit', 'Block_Attack', 'Death_A', 'Death_B', 'Dodge_Backward', 'Dodge_Forward', 'Dodge_Left', 'Dodge_Right', 'Dualwield_Melee_Attack_Chop', 'Dualwield_Melee_Attack_Slice', 'Hit_A', 'Hit_B', 'Interact', 'Jump_Idle', 'Jump_Land',
   'Lie_Idle', 'Lie_StandUp', 'PickUp', 'Sit_Floor_Idle', 'Sit_Floor_StandUp', 'Spellcast_Long', 'Spellcast_Raise', 'Spellcast_Shoot', 'Spellcasting', 'Throw', 'Unarmed_Melee_Attack_Kick', 'Unarmed_Melee_Attack_Punch_A', 'Cheer', 'Use_Item']
+# name: (kind, take, options). The cast's own ways of standing and walking, all from recorded people
+MOTION = {'walk': ('cycle', '16_15'), 'walk_ilse': ('cycle', '07_12'), 'walk_teo': ('cycle', '137_42'), 'walk_oriel': ('cycle', '137_24'), 'walk_old': ('cycle', '35_01'), 'walk_sad': ('cycle', '91_13'), 'walk_bold': ('cycle', '91_23'), 'walk_husk': ('cycle', '120_22'),
+  'run': ('cycle', '09_02'), 'jog': ('cycle', '35_17'), 'back': ('cycle', '143_39'), 'back2': ('cycle', '136_25'), 'crouch': ('cycle', '136_09'), 'side': ('cycle', '143_40'),
+  'stand': ('still', '82_08'), 'stand_f': ('still', '111_28'), 'stand_strong': ('still', '77_02'), 'stand_old': ('still', '40_10'), 'stand_shift': ('still', '113_21'), 'ready': ('still', '77_03')}
+def motion(clips, TB, par, bod):
+    import mocap
+    PA = {}
+    for k, (kind, take) in MOTION.items():
+        c = getattr(mocap, kind)(bod, take); W = c['W']; sj = take[:3]; PA[sj] = PA.get(sj) or mocap.palms(W, None, bod); W = mocap.roll(W, bod, PA[sj]); Q = [mocap.cont(W[b] if par[b] is None else quat_mul(conj(W[par[b]]), W[b])) for b in TB]
+        clips[k] = (c['T'], len(c['h']), np.stack(Q, 1), c['h']-bod.J['hips'], c['C'], (c['foot']*[1, 0, 1]*(kind == 'cycle')).tolist()); print(f"  {k}: {c['T']:.2f}s {np.linalg.norm(c['foot'][[0, 2]]):.2f} m/s")
 def retarget(J):
     G = Glb(KK); _, RR, RT = G.sample('T-Pose'); A = {}; J = {k: v*.1 for k, v in J.items()}
     ch = {'uarm': 'larm', 'larm': 'hand', 'hand': 'handtip', 'uleg': 'lleg', 'lleg': 'foot'}; order = [b[0] for b in BONES]; par = {b[0]: b[1] for b in BONES}
@@ -622,6 +645,11 @@ def retarget(J):
             f = G.id[f'foot.{s}']; h0 = RT[f][0]; t = G.id[f'toes.{s}']; t0 = RT[t][0]; D = quat_mul(WR[f], conj(RR[f][:1])); Dt = quat_mul(WR[t], conj(RR[t][:1]))
             lo = np.minimum(lo, np.minimum((WT[f]+qrot(D, np.array([0, -h0[1], -.08])))[:, 1], (WT[t]+qrot(Dt, np.array([0, -t0[1], .1])))[:, 1]))
         return lo
+    import mocap; bod = mocap.Body({k: v*10 for k, v in J.items()}, par)
+    def contacts(W, hip, T):   # which foot is on the floor, and still
+        F = bod.feet(W, hip); C = np.zeros((len(hip), 2))
+        for i, s in enumerate(S2): lo = np.min([x[:, 1] for x in F[s]], 0); C[:, i] = 1-np.clip((lo-.02)/.04, 0, 1)
+        return C
     for c in CLIPS:
         T, WR, WT = G.sample(c); n = len(WT[0]); W = {}
         for b in order:
@@ -640,7 +668,8 @@ def retarget(J):
             for k in range(1, n):
                 if q_[k]@q_[k-1] < 0: q_[k] = -q_[k]
             Q.append(q_)
-        clips[c] = (T, n, np.stack(Q, 1), hip-J['hips'])
+        clips[c] = (T, n, np.stack(Q, 1), hip-J['hips'], contacts(W, hip, T), [0, 0, 0])
+    motion(clips, TB, par, bod)
     cons = {}
     for s in S2:
         slot = RR[G.id[f'handslot.{s.lower()}']][0]; cons[f'grip.{s}'] = quat_mul(conj(A[f'hand.{s}']), slot).tolist(); cons[f'curl.{s}'] = qrot(conj(A[f'hand.{s}']), np.array([0, 0, 1.])).tolist(); cons[f'palm.{s}'] = qrot(conj(A[f'hand.{s}']), np.array([0, -1., 0])).tolist()
@@ -658,8 +687,14 @@ def planes(a, bits=16):
     if bits == 8: return d.T.copy().tobytes()
     z = np.where(d < 32768, d.astype(np.uint32)*2, (65536-d.astype(np.uint32))*2-1).astype(np.uint16).T; return (z & 255).astype(np.uint8).tobytes()+(z >> 8).astype(np.uint8).tobytes()
 def _job(name):
-    B, tex = build(CAST[name]); B.c = None; B.tree = B.ttree = None; return B, tex
+    B, tex = build(CAST[name]); st = finish.settle(B); finish.occlude(B); print(name, [x for x in st if x[1]], flush=True); B.c = None; B.tree = B.ttree = None; return B, tex
+def write(doc, pk, name):
+    j = json.dumps(doc, separators=(',', ':')).encode(); j += b' '*(-len(j) % 4); raw = struct.pack('<I', len(j))+j+bytes(pk.buf); os.makedirs(OUT, exist_ok=True)
+    gz = gzip.compress(raw, 9, mtime=0); open(f'{OUT}/{name}.bin', 'wb').write(gz); print(f'{name}: raw {len(raw)/1e6:.1f} MB  gz {len(gz)/1e6:.1f} MB')
+def write_motion(ref):
+    pk = Pack(); TB, clips, cons = retarget(ref); write({'bones': TB, 'fps': 30, 'cons': cons, 'hip': float(ref['hips'][1]*.1), 'clips': {k: {'t': T, 'n': n, 'v': np.round(v, 3).tolist(), 'q': pk.add(np.round(Q*32767).astype('<i2')), 'h': pk.add(h.astype('<f4')), 'c': pk.add(np.round(np.clip(C, 0, 1)*255).astype(np.uint8))} for k, (T, n, Q, h, C, v) in clips.items()}}, pk, 'motion')
 def main():
+    if '--motion' in sys.argv: return write_motion(Builder(CAST['ilse']).J)
     pk = Pack(); doc = {'chars': {}, 'bones': BN}; only = sys.argv[1:]; ref = None
     if only:
         for k in [k for k in CAST if k not in only]: del CAST[k]   # quick partial build while designing
@@ -668,19 +703,18 @@ def main():
     for name, cfg in CAST.items():
         B, tex = built[name]
         if ref is None: ref = B.J
-        nb = NB+len(B.extra); bones = [[b[0], b[1], (B.J[b[0]]*.1).round(5).tolist()] for b in BONES]+[[n, p, (q*.1).round(5).tolist()] for n, p, q in B.extra]
+        nb0 = NB+len(B.extra); HP = finish.helpers(B.J); nb = nb0+len(HP); bones = [[b[0], b[1], (B.J[b[0]]*.1).round(5).tolist()] for b in BONES]+[[n, p, (q*.1).round(5).tolist()] for n, p, q in B.extra]+[[h[0], h[1], (h[2]*.1).round(5).tolist()] for h in HP]
         ms = []; tot = 0
         for m in B.meshes:
-            V = m.V*.1; F = m.F; N = m.N if m.N is not None else normals(V, F); W = np.pad(m.W, ((0, 0), (0, max(0, nb-m.W.shape[1]))))[:, :nb]; I = np.argsort(-W, 1)[:, :4]; w = np.take_along_axis(W, I, 1); w /= w.sum(1, keepdims=True); wi = np.round(w*255).astype(int); wi[:, 0] += 255-wi.sum(1)
+            V = m.V*.1; F = m.F; N = m.N if m.N is not None else normals(V, F); W = np.pad(m.W, ((0, 0), (0, max(0, nb0-m.W.shape[1]))))[:, :nb0]; W = finish.spread(W/W.sum(1, keepdims=True), m.V, B.J, BI, nb0); I = np.argsort(-W, 1)[:, :4]; w = np.take_along_axis(W, I, 1); w /= w.sum(1, keepdims=True); wi = np.round(w*255).astype(int); wi[:, 0] += 255-wi.sum(1)
             lo, hi = V.min(0), V.max(0); sc = np.maximum(hi-lo, 1e-6); e = {'name': m.name, 'mat': m.mat, 'n': len(V), 'lo': lo.round(6).tolist(), 'sc': sc.round(6).tolist(), 'pos': pk.add(planes(np.round((V-lo)/sc*16383))), 'nor': pk.add(planes(np.round(np.clip(N, -1, 1)*127), 8)), 'ul': m.uv.min(0).round(6).tolist(), 'us': np.maximum(np.ptp(m.uv, axis=0), 1e-6).round(6).tolist(),
-                 'uv': pk.add(planes(np.round((m.uv-m.uv.min(0))/np.maximum(np.ptp(m.uv, axis=0), 1e-6)*16383))), 'trim': pk.add(planes(np.round(np.clip(m.trim, 0, 2)*8191))), 'si': pk.add(planes(I, 8)), 'sw': pk.add(planes(wi, 8)), 'idx': pk.add(planes(F)), 'nt': len(F)*3}
+                 'uv': pk.add(planes(np.round((m.uv-m.uv.min(0))/np.maximum(np.ptp(m.uv, axis=0), 1e-6)*16383))), 'trim': pk.add(planes(np.round(np.clip(m.trim, 0, 2)*8191))), 'si': pk.add(planes(I, 8)), 'sw': pk.add(planes(wi, 8)), 'ax': pk.add(planes(np.round(m.ax*255).astype(int), 8)), 'idx': pk.add(planes(F)), 'nt': len(F)*3}
             assert len(V) < 65536
             if m.morph: e['morph'] = {k: pk.add(np.round(np.clip(d*.1/.04, -1, 1)*32767).astype('<i2')) for k, d in m.morph.items()}
             ms.append(e); tot += len(F)
         eye = (B.V[np.unique(BG['helper-l-eye'][:, :, 0])].mean(0)*.1).tolist()
         doc['chars'][name] = {'bones': bones, 'meshes': ms, 'tex': pk.add(tex), 'chains': B.chains, 'eye': eye, 'height': float(B.J['headtop'][1]*.1), 'mats': cfg['mats'], 'palm': {s: float(np.linalg.norm(B.J[f'f1.{s}']-B.J[f'hand.{s}'])*.1) for s in S2}}
         print(f'{name}: {tot} tris, {nb} bones, h={B.J["headtop"][1]*.1:.2f}m')
-    TB, clips, cons = retarget(ref); doc['anim'] = {'bones': TB, 'fps': 30, 'cons': cons, 'hip': float(ref['hips'][1]*.1), 'clips': {k: {'t': T, 'n': n, 'q': pk.add(np.round(Q*32767).astype('<i2')), 'h': pk.add(h.astype('<f4'))} for k, (T, n, Q, h) in clips.items()}}
-    j = json.dumps(doc, separators=(',', ':')).encode(); j += b' '*(-len(j) % 4); raw = struct.pack('<I', len(j))+j+bytes(pk.buf); os.makedirs(OUT, exist_ok=True)
-    gz = gzip.compress(raw, 9, mtime=0); open(f'{OUT}/characters.bin', 'wb').write(gz); print(f'raw {len(raw)/1e6:.1f} MB  gz {len(gz)/1e6:.1f} MB')
+    if not only or 'ilse' in only: write_motion(ref)
+    write(doc, pk, 'characters')
 if __name__ == '__main__': main()
