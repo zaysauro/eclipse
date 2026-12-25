@@ -1,5 +1,5 @@
 /** The animals. One four-legged anatomy, described per species by proportion, coat and headgear; sculpted at load, furred in shells, moved by gait and mood. */
-import * as THREE from 'three'; import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'; import type { Actor } from '../sim/combat'; import { blend, cone, Creature, dress, ell, once, sculpt, skin, smin, type B, type Sdf, type V3 } from './creatures'; import { damp } from './character'; import { clamp, fbm2, noise2, Rng, smooth } from '../core/util'; import { merge, rock, tube, xf, type Geo } from '../world/geo'; import { leafMat, PLANTS } from '../world/flora';
+import * as THREE from 'three'; import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'; import type { Actor } from '../sim/combat'; import { blend, cone, Creature, dress, ell, geoCache, once, sculpt, skin, smin, type B, type Sdf, type V3 } from './creatures'; import { damp } from './character'; import { clamp, fbm2, noise2, Rng, smooth } from '../core/util'; import { merge, rock, tube, xf, type Geo } from '../world/geo'; import { leafMat, PLANTS } from '../world/flora';
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 export interface Shape { h: number; len: number; chest: V2; belly: number; rump: V2; neck: [number, number, number, number]; hr: number; muz: [number, number, number]; leg: number; hoof?: boolean; tail: [number, number, number]; ear: [number, number, number]; hump?: number; hind?: number; fur: number; eye?: string | null; eyeR?: number; gear?: 'antler' | 'roe' | 'tusk' | 'horn' | 'shell' | 'caps'; gearK?: number; mane?: number; hop?: boolean; coat: Coat; glow?: number; glowC?: string; cat?: boolean }
 type V2 = [number, number]; interface Coat { back: string; side: string; belly: string; legs: string; face: string; tip?: string; pat?: 'spots' | 'stripes' | 'rosette' | 'mask' | 'saddle' | 'moss' | 'none'; ink?: string }
@@ -84,6 +84,8 @@ export class Quad extends Creature {
   setLod(k: number) { this.lod = k; }
 }
 void rock; void xf;
+/** just the slow part of one species: body, head, and shell if it has one */
+export function sculptBeast(id: string) { new Quad(id); return Object.fromEntries(['b', 'h', 'shell'].map(k => id + k).filter(k => geoCache[k]).map(k => [k, geoCache[k]])); }
 /** sculpt every species ahead of time, one per call, so that meeting one never costs a frame */
-const LINE = Object.keys(SHAPES); let warm = 0;
+export const LINE = Object.keys(SHAPES); let warm = 0;
 export function warmBeast(scene?: THREE.Scene): boolean { if (warm >= LINE.length) return false; new Quad(LINE[warm++]); void scene; return true; }
