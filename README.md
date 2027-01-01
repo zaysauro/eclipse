@@ -4,6 +4,10 @@ A third-person fantasy action RPG that runs in a browser. This repository holds 
 
 A hundred and forty years ago the city of Vael Astren began to fall, and somebody stopped the instant. The Regent still holds that noon in place, and pays for it with hours taken from other people. A cartographer, a gatewarden and a retired choirmistress walk in under the eclipse to find out what it costs to let go.
 
+**[Play the first chapter](https://longnoon.sistemakumo.com.br)**: free, nothing to install, no account.
+
+![Key art of Eclipse: The Long Noon](assets/cover.jpg)
+
 ## Play it
 
 ```
@@ -103,6 +107,19 @@ npm run test:e2e -- boss      # one leg
 ```
 
 The end-to-end run starts each leg from a prepared save and plays it with real key presses. It needs Playwright and Chromium, and `tools/play.mjs` expects them where this project's cloud container keeps them.
+
+GitHub Actions runs the type check, the tests and the site build on every push. The end-to-end run stays manual.
+
+## Publishing
+
+`npm run site` writes `site/`: the game as `index.html`, the sharing picture, and `version.json` with the published commit. `vercel.json` holds the build settings and response headers. The game has no server, database, account or tracking; saves stay in the player's browser. To roll back, promote the previous deployment in Vercel.
+
+## Roadmap
+
+1. Frame rate on real graphics hardware, starting with the open meadow
+2. Portuguese text
+3. Captured motion for attacks and dodges
+4. The second region, if the first chapter finds players
 
 ## Assets and licences
 
