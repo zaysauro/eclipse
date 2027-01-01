@@ -112,7 +112,7 @@ GitHub Actions runs the type check, the tests and the site build on every push. 
 
 ## Publishing
 
-`npm run site` writes `site/`: the game as `index.html`, the sharing picture, and `version.json` with the published commit. `vercel.json` holds the build settings and response headers. The game has no server, database, account or tracking; saves stay in the player's browser. To roll back, promote the previous deployment in Vercel.
+`npm run site` writes `site/`: the game as `index.html`, the sharing picture, and `version.json` with the published commit. The title, sharing text and link back to Kumo's other games come from `tools/kumo`. `vercel.json` holds the build settings and response headers. The game has no server, database, account or tracking; saves stay in the player's browser. To roll back, promote the previous deployment in Vercel.
 
 ## Roadmap
 
